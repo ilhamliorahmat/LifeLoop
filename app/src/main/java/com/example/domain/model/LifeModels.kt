@@ -1,5 +1,7 @@
 package com.example.domain.model
 
+import com.squareup.moshi.JsonClass
+
 enum class TimeStepMode(
     val monthsPerStep: Int,
     val label: String,
@@ -72,6 +74,7 @@ enum class RelationRole(val label: String) {
     PET("Pet")
 }
 
+@JsonClass(generateAdapter = true)
 data class CountryProfile(
     val code: String,
     val name: String,
@@ -81,6 +84,7 @@ data class CountryProfile(
     val healthcareRating: Int
 )
 
+@JsonClass(generateAdapter = true)
 data class RpgStats(
     val health: Int = 85,
     val happiness: Int = 80,
@@ -103,6 +107,7 @@ data class RpgStats(
     )
 }
 
+@JsonClass(generateAdapter = true)
 data class SkillSet(
     val coding: Int = 10,
     val finance: Int = 10,
@@ -121,6 +126,7 @@ data class SkillSet(
     )
 }
 
+@JsonClass(generateAdapter = true)
 data class CareerInfo(
     val id: String,
     val title: String,
@@ -134,6 +140,7 @@ data class CareerInfo(
     val minCharisma: Int = 30
 )
 
+@JsonClass(generateAdapter = true)
 data class AssetItem(
     val id: String,
     val name: String,
@@ -144,6 +151,7 @@ data class AssetItem(
     val condition: Int = 100
 )
 
+@JsonClass(generateAdapter = true)
 data class RelationshipPerson(
     val id: String,
     val name: String,
@@ -154,6 +162,7 @@ data class RelationshipPerson(
     val isAlive: Boolean = true
 )
 
+@JsonClass(generateAdapter = true)
 data class LifeEventEntry(
     val id: String,
     val ageMonths: Int,
@@ -164,6 +173,7 @@ data class LifeEventEntry(
     val deltaSummary: String = ""
 )
 
+@JsonClass(generateAdapter = true)
 data class DecisionChoice(
     val id: String,
     val label: String,
@@ -171,6 +181,7 @@ data class DecisionChoice(
     val riskTag: String = ""
 )
 
+@JsonClass(generateAdapter = true)
 data class PendingDecision(
     val id: String,
     val category: EventCategory,
@@ -179,6 +190,7 @@ data class PendingDecision(
     val choices: List<DecisionChoice>
 )
 
+@JsonClass(generateAdapter = true)
 data class LifeStatPoint(
     val ageMonths: Int,
     val health: Int,
@@ -188,6 +200,7 @@ data class LifeStatPoint(
     val netWorth: Double
 )
 
+@JsonClass(generateAdapter = true)
 data class LifeState(
     val lifeId: String,
     val generation: Int,

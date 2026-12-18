@@ -3,12 +3,9 @@ package com.example.data.local
 import com.example.domain.model.LegacySummary
 import com.example.domain.model.LifeState
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
 object LifeJsonCodec {
-    private val moshi: Moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi = Moshi.Builder().build()
 
     private val lifeAdapter = moshi.adapter(LifeState::class.java)
     private val legacyAdapter = moshi.adapter(LegacySummary::class.java)

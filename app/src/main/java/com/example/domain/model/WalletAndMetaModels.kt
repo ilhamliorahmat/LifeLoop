@@ -1,5 +1,7 @@
 package com.example.domain.model
 
+import com.squareup.moshi.JsonClass
+
 data class WalletState(
     val tokens: Int = 5,
     val shovelCharges: Int = 3,
@@ -18,6 +20,7 @@ data class AppSettings(
     val timeMachineEnabled: Boolean = true
 )
 
+@JsonClass(generateAdapter = true)
 data class LegacySummary(
     val lifeId: String,
     val fullName: String,

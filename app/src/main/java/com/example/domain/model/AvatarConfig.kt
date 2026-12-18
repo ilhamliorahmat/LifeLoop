@@ -1,5 +1,6 @@
 package com.example.domain.model
 
+import com.squareup.moshi.JsonClass
 import kotlin.random.Random
 
 enum class SkinTone(val label: String, val hex: Long, val shadeHex: Long) {
@@ -90,6 +91,7 @@ enum class AccessoryStyle(val label: String) {
     SCARF("Winter Scarf")
 }
 
+@JsonClass(generateAdapter = true)
 data class AvatarConfig(
     val skinTone: SkinTone = SkinTone.OLIVE,
     val faceShape: FaceShape = FaceShape.OVAL,

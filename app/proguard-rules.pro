@@ -1,21 +1,21 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# LifeLoop Release R8 / ProGuard rules
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Moshi KSP generated adapters
+-keepclassmembers class com.example.domain.model.* {
+    public <init>(...);
+}
+-keep class com.example.domain.model.*JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Room entities
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class com.example.data.local.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep version metadata safe & strip kotlin-reflect warnings when using Moshi codegen
+-dontwarn kotlin.reflect.**
+-dontwarn com.squareup.moshi.kotlin.reflect.**

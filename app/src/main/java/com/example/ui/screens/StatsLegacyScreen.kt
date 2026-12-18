@@ -36,7 +36,8 @@ fun StatsLegacyScreen(
     onToggleTimeMachine: (Boolean) -> Unit,
     onVersionTap: () -> Unit,
     onOpenCheatMenu: () -> Unit,
-    onStartFreshLife: () -> Unit
+    onStartFreshLife: () -> Unit,
+    onReturnToMenu: () -> Unit
 ) {
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -104,11 +105,19 @@ fun StatsLegacyScreen(
                         Text("Run Flag: Sandbox / Cheat Modified", style = MaterialTheme.typography.labelSmall, color = AmberGold)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedButton(
-                        onClick = onStartFreshLife,
-                        modifier = Modifier.fillMaxWidth().testTag("stats_new_life_button")
-                    ) {
-                        Text("Start Brand New Life")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = onStartFreshLife,
+                            modifier = Modifier.weight(1f).testTag("stats_new_life_button")
+                        ) {
+                            Text("New Life")
+                        }
+                        OutlinedButton(
+                            onClick = onReturnToMenu,
+                            modifier = Modifier.weight(1f).testTag("stats_main_menu_button")
+                        ) {
+                            Text("Main Menu")
+                        }
                     }
                 }
             }

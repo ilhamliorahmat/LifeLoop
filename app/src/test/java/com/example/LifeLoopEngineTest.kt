@@ -108,4 +108,25 @@ class LifeLoopEngineTest {
         assertEquals("STRAINED!", miss.quality)
         assertTrue(miss.healthGain < 0)
     }
+
+    @Test
+    fun moshiCodegenRoundTripSucceeds() {
+        val country = SimulationCatalog.countries.first()
+        val life = SimulationEngine.createNewLife(
+            firstName = "Aria",
+            lastName = "Moreau",
+            gender = Gender.FEMALE,
+            country = country,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY, LifeTrait.CHARMING),
+            seed = 5
+        )
+        val json = com.example.data.local.LifeJsonCodec.encodeLife(life)
+        val decoded = com.example.data.local.LifeJsonCodec.decodeLife(json)
+        assertNotNull(decoded)
+        assertEquals(life.fullName, decoded?.fullName)
+        assertEquals(life.timeStepMode, decoded?.timeStepMode)
+    }
 }

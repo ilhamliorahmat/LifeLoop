@@ -1,0 +1,263 @@
+name: Build LifeLoop Release APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - '**.md'
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 */4 * *'
+
+concurrency:
+  group: lifeloop-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  keepalive-keystore-cache:
+    name: Keep Android Keystore Cache Warm
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Touch cached Android signing keystore
+        id: touch_cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.lifeloop-ci-keystore
+          key: lifeloop-android-keystore-v1
+      - name: Report cache status
+        run: |
+          if [ "${{ steps.touch_cache.outputs.cache-hit }}" = "true" ]; then
+            echo "Keystore cache lifeloop-android-keystore-v1 refreshed."
+          else
+            echo "::notice::No cached keystore existed yet; next push to main will create one."
+          fi
+
+  build-apk:
+    name: Test & Build Signed Release APK
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37 build-tools;35.0.0'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore cached CI release keystore (trusted branches only)
+        id: keystore_cache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache@v4
+        with:
+          path: ~/.lifeloop-ci-keystore
+          key: lifeloop-android-keystore-v1
+
+      - name: Configure persistent APK signing (alias upload)
+        id: android_sign
+        env:
+          RAW_ANDROID_KEYSTORE: ${{ secrets.LIFELOOP_ANDROID_KEYSTORE }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          node - <<'EOF'
+          const crypto = require('node:crypto');
+          const { spawnSync } = require('node:child_process');
+          const fs = require('node:fs');
+          const os = require('node:os');
+          const path = require('node:path');
+
+          const outFile = process.env.GITHUB_OUTPUT;
+          const appendOutput = (k, v) => fs.appendFileSync(outFile, `${k}=${v}\n`, 'utf8');
+
+          let ks = null;
+          const rawStandalone = (process.env.RAW_ANDROID_KEYSTORE || '').trim();
+          if (rawStandalone) {
+            try {
+              ks = JSON.parse(rawStandalone);
+            } catch (err) {
+              console.warn('LIFELOOP_ANDROID_KEYSTORE is not valid JSON:', err.message);
+            }
+          }
+
+          const base64Val = ks ? String(ks.base64 || ks.keystoreBase64 || ks.jksBase64 || '').replace(/\s+/g, '') : '';
+          const storePasswordVal = ks ? String(ks.storePassword || ks.keystorePassword || ks.password || '') : '';
+          const keyPasswordVal = ks ? String(ks.keyPassword || storePasswordVal) : '';
+
+          if (base64Val && storePasswordVal && keyPasswordVal) {
+            for (const s of [storePasswordVal, keyPasswordVal]) {
+              console.log(`::add-mask::${s}`);
+            }
+            const tempDir = process.env.RUNNER_TEMP || '/tmp';
+            const jksPath = path.join(tempDir, 'lifeloop-release.jks');
+            const jksBytes = Buffer.from(base64Val, 'base64');
+            if (jksBytes.length < 64) {
+              console.error('::error::Decoded keystore file is unexpectedly small or invalid base64.');
+              process.exit(1);
+            }
+            fs.writeFileSync(jksPath, jksBytes, { mode: 0o600 });
+            appendOutput('signing_source', 'secret');
+            appendOutput('keystore_path', jksPath);
+            appendOutput('store_password', storePasswordVal);
+            appendOutput('key_password', keyPasswordVal);
+            console.log('Configured persistent APK release keystore from GitHub Secret.');
+            process.exit(0);
+          }
+
+          if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
+            const tempDir = process.env.RUNNER_TEMP || '/tmp';
+            const prJksPath = path.join(tempDir, 'lifeloop-pr.jks');
+            const prPass = crypto.randomBytes(16).toString('base64url');
+            if (fs.existsSync(prJksPath)) fs.unlinkSync(prJksPath);
+            const res = spawnSync(
+              'keytool',
+              [
+                '-genkeypair',
+                '-storetype', 'PKCS12',
+                '-keystore', prJksPath,
+                '-alias', 'upload',
+                '-keyalg', 'RSA',
+                '-keysize', '2048',
+                '-validity', '30',
+                '-storepass', prPass,
+                '-keypass', prPass,
+                '-dname', 'CN=LifeLoop PR, O=LifeLoop, C=US',
+              ],
+              { stdio: 'inherit' },
+            );
+            if (res.error || res.status !== 0) process.exit(res.status || 1);
+            console.log(`::add-mask::${prPass}`);
+            appendOutput('signing_source', 'pr-ephemeral');
+            appendOutput('keystore_path', prJksPath);
+            appendOutput('store_password', prPass);
+            appendOutput('key_password', prPass);
+            process.exit(0);
+          }
+
+          const cacheDir = path.join(os.homedir(), '.lifeloop-ci-keystore');
+          const cachedJksPath = path.join(cacheDir, 'lifeloop-release.jks');
+          const cachedMetaPath = path.join(cacheDir, 'meta.json');
+          let signingSource = 'cache-hit';
+
+          let meta = null;
+          if (fs.existsSync(cachedJksPath) && fs.existsSync(cachedMetaPath)) {
+            try {
+              meta = JSON.parse(fs.readFileSync(cachedMetaPath, 'utf8'));
+            } catch {
+              meta = null;
+            }
+          }
+
+          if (!meta || !meta.storePassword || !meta.keyPassword) {
+            signingSource = 'cache-generated';
+            fs.mkdirSync(cacheDir, { recursive: true });
+            if (fs.existsSync(cachedJksPath)) fs.unlinkSync(cachedJksPath);
+            const genPass = crypto.randomBytes(18).toString('base64url');
+            const genRes = spawnSync(
+              'keytool',
+              [
+                '-genkeypair',
+                '-storetype', 'PKCS12',
+                '-keystore', cachedJksPath,
+                '-alias', 'upload',
+                '-keyalg', 'RSA',
+                '-keysize', '2048',
+                '-validity', '10000',
+                '-storepass', genPass,
+                '-keypass', genPass,
+                '-dname', 'CN=LifeLoop CI, O=LifeLoop, C=US',
+              ],
+              { stdio: 'inherit' },
+            );
+            if (genRes.error || genRes.status !== 0 || !fs.existsSync(cachedJksPath)) {
+              console.error('::error::Failed to generate CI cached release keystore with keytool.');
+              process.exit(genRes.status || 1);
+            }
+            meta = {
+              storePassword: genPass,
+              keyPassword: genPass,
+            };
+            fs.writeFileSync(cachedMetaPath, JSON.stringify(meta), { mode: 0o600 });
+            fs.chmodSync(cachedJksPath, 0o600);
+          }
+
+          for (const s of [meta.storePassword, meta.keyPassword]) {
+            console.log(`::add-mask::${s}`);
+          }
+          appendOutput('signing_source', signingSource);
+          appendOutput('keystore_path', cachedJksPath);
+          appendOutput('store_password', String(meta.storePassword));
+          appendOutput('key_password', String(meta.keyPassword));
+          console.log(`Configured persistent APK release keystore via ${signingSource}.`);
+          EOF
+
+      - name: Run unit tests & build shrunk Release APK
+        env:
+          KEYSTORE_PATH: ${{ steps.android_sign.outputs.keystore_path }}
+          STORE_PASSWORD: ${{ steps.android_sign.outputs.store_password }}
+          KEY_PASSWORD: ${{ steps.android_sign.outputs.key_password }}
+        run: |
+          chmod +x gradlew || true
+          ./gradlew :app:testDebugUnitTest --tests "com.example.LifeLoopEngineTest" :app:assembleRelease --stacktrace
+
+      - name: Verify signed lifeloop.apk & record size summary
+        run: |
+          APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          test -n "$APK_SRC" && test -f "$APK_SRC"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -n "$APKSIGNER" && test -x "$APKSIGNER"
+          CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "$APK_SRC")
+          echo "$CERT_OUTPUT"
+          APK_BYTES=$(stat -c%s "$APK_SRC")
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### LifeLoop Release APK Summary"
+              echo "- **apkSizeBytes:** \`$APK_BYTES\`"
+              echo "- **signingSource:** \`${{ steps.android_sign.outputs.signing_source }}\`"
+              echo '```'
+              echo "$CERT_OUTPUT"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          mkdir -p dist-apk
+          cp "$APK_SRC" dist-apk/lifeloop.apk
+          ls -lh dist-apk/
+
+      - name: Publish lifeloop.apk to GitHub Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASE_TAG="lifeloop-latest"
+          APK_VER=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          APK_VER=${APK_VER:-1.4.0}
+          NOTES="Automatic LifeLoop Release APK (v${APK_VER}) from commit ${GITHUB_SHA}."
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist-apk/lifeloop.apk --clobber
+            gh release edit "$RELEASE_TAG" --target "$GITHUB_SHA" --title "LifeLoop Android APK (Latest)" --notes "$NOTES"
+          else
+            gh release create "$RELEASE_TAG" dist-apk/lifeloop.apk --target "$GITHUB_SHA" --title "LifeLoop Android APK (Latest)" --notes "$NOTES"
+          fi
+
+      - name: Upload lifeloop.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifeloop-apk
+          path: dist-apk/lifeloop.apk
+          if-no-files-found: error

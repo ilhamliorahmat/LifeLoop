@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -47,6 +49,8 @@ private enum class MainTab(
 }
 
 private object Routes {
+    const val HOME_MENU = "home_menu"
+    const val SETTINGS = "settings"
     const val MAIN = "main"
     const val CREATOR = "creator"
     const val AVATAR_STUDIO = "avatar_studio"
@@ -100,9 +104,9 @@ private fun LifeLoopRoot(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
+    val context = LocalContext.current
     var activeTab by remember { mutableStateOf(MainTab.LIFE) }
 
-    // Draft context for Character Creator & Avatar Studio
     var creatorParentLegacy by remember { mutableStateOf<LifeState?>(null) }
     var creatorInheritedChild by remember { mutableStateOf<RelationshipPerson?>(null) }
     var avatarStudioInitial by remember { mutableStateOf(AvatarConfig()) }
@@ -115,15 +119,48 @@ private fun LifeLoopRoot(
         return
     }
 
-    val startDestination = if (uiState.life == null) Routes.CREATOR else Routes.MAIN
+    NavHost(navController = navController, startDestination = Routes.HOME_MENU) {
+        composable(Routes.HOME_MENU) {
+            HomeMenuScreen(
+                activeLife = uiState.life,
+                legacyCount = uiState.legacies.size,
+                onContinueLife = {
+                    if (uiState.life != null) {
+                        navController.navigate(Routes.MAIN) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
+                onStartNewLife = {
+                    creatorParentLegacy = null
+                    creatorInheritedChild = null
+                    navController.navigate(Routes.CREATOR)
+                },
+                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                onExitGame = { (context as? Activity)?.finish() }
+            )
+        }
 
-    NavHost(navController = navController, startDestination = startDestination) {
+        composable(Routes.SETTINGS) {
+            BackHandler { navController.popBackStack() }
+            SettingsScreen(
+                settings = uiState.settings,
+                onToggleSound = { viewModel.setSoundEnabled(it) },
+                onToggleHaptics = { viewModel.setHapticsEnabled(it) },
+                onToggleDarkMode = { viewModel.setDarkModeEnabled(it) },
+                onToggleTimeMachine = { viewModel.setTimeMachineEnabled(it) },
+                onVersionTap = { viewModel.onVersionTapped() },
+                onOpenCheatMenu = { viewModel.openCheatMenuIfUnlocked() },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
         composable(Routes.CREATOR) {
-            val canGoBack = uiState.life != null && navController.previousBackStackEntry != null
+            BackHandler { navController.popBackStack() }
             CharacterCreatorScreen(
                 parentLegacy = creatorParentLegacy,
                 inheritedChild = creatorInheritedChild,
-                canNavigateBack = canGoBack,
+                canNavigateBack = navController.previousBackStackEntry != null,
                 onBack = { navController.popBackStack() },
                 onCustomizeAvatar = { current, onUpdated ->
                     avatarStudioInitial = current
@@ -147,7 +184,7 @@ private fun LifeLoopRoot(
                     creatorInheritedChild = null
                     activeTab = MainTab.LIFE
                     navController.navigate(Routes.MAIN) {
-                        popUpTo(0) { inclusive = true }
+                        popUpTo(Routes.HOME_MENU) { inclusive = false }
                     }
                 }
             )
@@ -202,10 +239,13 @@ private fun LifeLoopRoot(
         }
 
         composable(Routes.MAIN) {
+            BackHandler {
+                navController.popBackStack(Routes.HOME_MENU, inclusive = false)
+            }
             val currentLife = uiState.life
             if (currentLife == null) {
                 LaunchedEffect(Unit) {
-                    navController.navigate(Routes.CREATOR) {
+                    navController.navigate(Routes.HOME_MENU) {
                         popUpTo(0) { inclusive = true }
                     }
                 }
@@ -343,6 +383,9 @@ private fun LifeLoopRoot(
                                                 creatorParentLegacy = null
                                                 creatorInheritedChild = null
                                                 navController.navigate(Routes.CREATOR)
+                                            },
+                                            onReturnToMenu = {
+                                                navController.popBackStack(Routes.HOME_MENU, inclusive = false)
                                             }
                                         )
                                     }
