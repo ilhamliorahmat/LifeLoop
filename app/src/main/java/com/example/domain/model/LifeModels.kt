@@ -10,7 +10,7 @@ enum class TimeStepMode(
 ) {
     MONTHLY(1, "Monthly", "1 mo", "12 ticks per year. High detail for mini-events, bills, and careers."),
     SEMESTER(6, "Per Semester", "6 mo", "2 ticks per year. Balanced pace across school and work."),
-    ANNUM(12, "Per Annum", "1 yr", "1 tick per year. Classic fast-paced generational playthrough.")
+    ANNUM(12, "Annually", "1 yr", "1 tick per year. Classic fast-paced generational playthrough.")
 }
 
 enum class Gender(val label: String) {

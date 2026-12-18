@@ -44,6 +44,9 @@ class LifeLoopEngineTest {
         }
         assertEquals(84, life.ageMonths)
         assertEquals(24, life.minRewindAgeMonths) // Strictly capped at 60 months back (84 - 60 = 24)
+        assertEquals("Monthly", TimeStepMode.MONTHLY.label)
+        assertEquals("Per Semester", TimeStepMode.SEMESTER.label)
+        assertEquals("Annually", TimeStepMode.ANNUM.label)
     }
 
     @Test

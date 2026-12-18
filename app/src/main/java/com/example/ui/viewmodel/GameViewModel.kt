@@ -44,6 +44,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _showTokenShopSheet = MutableStateFlow(false)
     private val _versionTapCount = MutableStateFlow(0)
     private var lastVersionTapMs = 0L
+    private var pendingCheatFromInGame = false
 
     private val _soundEvents = MutableSharedFlow<SoundCue>(extraBufferCapacity = 8)
     val soundEvents: SharedFlow<SoundCue> = _soundEvents.asSharedFlow()
@@ -118,7 +119,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         avatar: AvatarConfig,
         traits: List<LifeTrait>,
         parentLegacy: LifeState? = null,
-        inheritedChild: RelationshipPerson? = null
+        inheritedChild: RelationshipPerson? = null,
+        onReady: () -> Unit = {}
     ) {
         viewModelScope.launch {
             val gen = if (parentLegacy != null) parentLegacy.generation + 1 else 1
@@ -137,6 +139,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
             repo.saveLifeState(newLife, recordSnapshot = true)
             emitCue(SoundCue.MILESTONE)
+            onReady()
         }
     }
 
@@ -404,7 +407,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _showTokenShopSheet.value = false
     }
 
-    fun onVersionTapped() {
+    fun onVersionTapped(inGame: Boolean = false) {
         val now = System.currentTimeMillis()
         if (now - lastVersionTapMs > 3000L) {
             _versionTapCount.value = 1
@@ -415,13 +418,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         if (uiState.value.settings.cheatConsoleUnlocked && _versionTapCount.value >= 2) {
             _versionTapCount.value = 0
-            _showCheatMenuSheet.value = true
-            emitCue(SoundCue.CHEAT)
+            if (inGame && uiState.value.life != null) {
+                _showCheatMenuSheet.value = true
+                emitCue(SoundCue.CHEAT)
+            } else {
+                _toastMessage.value = "Cheat Mode unlocked. Open the Terminal icon in-game."
+                emitCue(SoundCue.TAP)
+            }
             return
         }
 
         if (_versionTapCount.value >= 5) {
             _versionTapCount.value = 0
+            pendingCheatFromInGame = inGame
             _cheatKeyError.value = null
             _showCheatKeyDialog.value = true
             emitCue(SoundCue.TAP)
@@ -431,15 +440,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissCheatKeyDialog() {
         _showCheatKeyDialog.value = false
         _cheatKeyError.value = null
+        pendingCheatFromInGame = false
     }
 
     fun submitCheatKey(input: String) {
         if (CheatValidator.verifyMasterKey(input)) {
             _showCheatKeyDialog.value = false
             _cheatKeyError.value = null
+            val openDrawerNow = pendingCheatFromInGame && uiState.value.life != null
+            pendingCheatFromInGame = false
             viewModelScope.launch {
                 repo.unlockCheatConsole()
-                _showCheatMenuSheet.value = true
+                if (openDrawerNow) {
+                    _showCheatMenuSheet.value = true
+                } else {
+                    _toastMessage.value = "Cheat Mode unlocked. Available in-game."
+                }
                 emitCue(SoundCue.CHEAT)
             }
         } else {
@@ -449,7 +465,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openCheatMenuIfUnlocked() {
-        if (uiState.value.settings.cheatConsoleUnlocked) {
+        if (uiState.value.settings.cheatConsoleUnlocked && uiState.value.life != null) {
             _showCheatMenuSheet.value = true
         }
     }

@@ -21,15 +21,16 @@ import com.example.domain.model.AppSettings
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    snackbarHostState: SnackbarHostState,
     onToggleSound: (Boolean) -> Unit,
     onToggleHaptics: (Boolean) -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
     onToggleTimeMachine: (Boolean) -> Unit,
     onVersionTap: () -> Unit,
-    onOpenCheatMenu: () -> Unit,
     onBack: () -> Unit
 ) {
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
@@ -71,17 +72,22 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
                     Text("Application Info", style = MaterialTheme.typography.titleMedium)
                     if (settings.cheatConsoleUnlocked) {
-                        Button(
-                            onClick = onOpenCheatMenu,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            ),
-                            modifier = Modifier.fillMaxWidth().testTag("settings_open_cheat_menu")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Open Master Cheat Menu")
+                            Icon(
+                                Icons.Filled.Terminal,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Cheat Mode unlocked (available in-game)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                     Row(

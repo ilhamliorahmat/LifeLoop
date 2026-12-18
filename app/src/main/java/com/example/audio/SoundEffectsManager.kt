@@ -35,7 +35,12 @@ class SoundEffectsManager {
     }
 
     private fun playBuffer(samples: ShortArray) {
-        val byteSize = samples.size * 2
+        val minBytes = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(2048)
+        val byteSize = maxOf(samples.size * 2, minBytes)
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -51,14 +56,17 @@ class SoundEffectsManager {
                     .build()
             )
             .setBufferSizeInBytes(byteSize)
-            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-        track.write(samples, 0, samples.size)
-        track.play()
-        val durationMs = (samples.size * 1000L) / sampleRate + 60L
-        Thread.sleep(durationMs)
-        track.stop()
-        track.release()
+        try {
+            track.play()
+            track.write(samples, 0, samples.size)
+            val durationMs = (samples.size * 1000L) / sampleRate + 40L
+            Thread.sleep(durationMs)
+            track.stop()
+        } finally {
+            runCatching { track.release() }
+        }
     }
 
     private fun synthTone(freq: Double, ms: Int, gain: Double): ShortArray {

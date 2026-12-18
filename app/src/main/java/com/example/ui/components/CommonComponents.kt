@@ -37,9 +37,11 @@ fun LifeLoopTopBar(
     life: LifeState?,
     wallet: WalletState,
     timeMachineEnabled: Boolean,
+    cheatUnlocked: Boolean = false,
     onAvatarClick: () -> Unit,
     onTokenClick: () -> Unit,
-    onTimeMachineClick: () -> Unit
+    onTimeMachineClick: () -> Unit,
+    onCheatClick: () -> Unit = {}
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -148,6 +150,19 @@ fun LifeLoopTopBar(
                             imageVector = Icons.Outlined.History,
                             contentDescription = "Time Machine",
                             tint = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                }
+
+                if (life != null && cheatUnlocked) {
+                    IconButton(
+                        onClick = onCheatClick,
+                        modifier = Modifier.testTag("topbar_cheat_drawer_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Terminal,
+                            contentDescription = "Cheat Drawer",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }

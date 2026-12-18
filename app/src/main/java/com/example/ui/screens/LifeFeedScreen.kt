@@ -168,10 +168,10 @@ fun LifeFeedScreen(
             }
         }
 
-        // Chronological Life Log
+        // Chronological Life Log (Pure BitLife-style text, no cards)
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
             modifier = Modifier.weight(1f)
         ) {
             items(life.timeline, key = { it.id }) { event ->
@@ -181,39 +181,40 @@ fun LifeFeedScreen(
                     EventCategory.FINANCE -> AmberGold
                     EventCategory.CRIME -> CrimsonAlert
                     EventCategory.HEALTH -> VioletAccent
-                    else -> TextSecondary
+                    else -> MaterialTheme.colorScheme.primary
                 }
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "${event.ageLabel} · ${event.category.label}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent
-                            )
-                            if (event.deltaSummary.isNotEmpty()) {
-                                Text(
-                                    text = event.deltaSummary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(event.title, style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text(
-                            text = event.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "${event.ageLabel}: ${event.title}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (event.deltaSummary.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = event.deltaSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = event.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
                 }
             }
         }

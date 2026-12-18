@@ -145,12 +145,12 @@ private fun LifeLoopRoot(
             BackHandler { navController.popBackStack() }
             SettingsScreen(
                 settings = uiState.settings,
+                snackbarHostState = snackbarHostState,
                 onToggleSound = { viewModel.setSoundEnabled(it) },
                 onToggleHaptics = { viewModel.setHapticsEnabled(it) },
                 onToggleDarkMode = { viewModel.setDarkModeEnabled(it) },
                 onToggleTimeMachine = { viewModel.setTimeMachineEnabled(it) },
-                onVersionTap = { viewModel.onVersionTapped() },
-                onOpenCheatMenu = { viewModel.openCheatMenuIfUnlocked() },
+                onVersionTap = { viewModel.onVersionTapped(inGame = false) },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -168,6 +168,8 @@ private fun LifeLoopRoot(
                     navController.navigate(Routes.AVATAR_STUDIO)
                 },
                 onStartLife = { first, last, gender, country, bg, mode, avatar, traits ->
+                    val parentForRun = creatorParentLegacy
+                    val childForRun = creatorInheritedChild
                     viewModel.startNewLife(
                         firstName = first,
                         lastName = last,
@@ -177,15 +179,17 @@ private fun LifeLoopRoot(
                         timeStepMode = mode,
                         avatar = avatar,
                         traits = traits,
-                        parentLegacy = creatorParentLegacy,
-                        inheritedChild = creatorInheritedChild
+                        parentLegacy = parentForRun,
+                        inheritedChild = childForRun,
+                        onReady = {
+                            creatorParentLegacy = null
+                            creatorInheritedChild = null
+                            activeTab = MainTab.LIFE
+                            navController.navigate(Routes.MAIN) {
+                                popUpTo(Routes.HOME_MENU) { inclusive = false }
+                            }
+                        }
                     )
-                    creatorParentLegacy = null
-                    creatorInheritedChild = null
-                    activeTab = MainTab.LIFE
-                    navController.navigate(Routes.MAIN) {
-                        popUpTo(Routes.HOME_MENU) { inclusive = false }
-                    }
                 }
             )
         }
@@ -244,10 +248,8 @@ private fun LifeLoopRoot(
             }
             val currentLife = uiState.life
             if (currentLife == null) {
-                LaunchedEffect(Unit) {
-                    navController.navigate(Routes.HOME_MENU) {
-                        popUpTo(0) { inclusive = true }
-                    }
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    CircularProgressIndicator()
                 }
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -260,13 +262,15 @@ private fun LifeLoopRoot(
                                 life = currentLife,
                                 wallet = uiState.wallet,
                                 timeMachineEnabled = uiState.settings.timeMachineEnabled,
+                                cheatUnlocked = uiState.settings.cheatConsoleUnlocked,
                                 onAvatarClick = {
                                     avatarStudioInitial = currentLife.avatar
                                     avatarStudioCallback = { updated -> viewModel.updateAvatar(updated) }
                                     navController.navigate(Routes.AVATAR_STUDIO)
                                 },
                                 onTokenClick = { viewModel.openTokenShop() },
-                                onTimeMachineClick = { navController.navigate(Routes.TIME_MACHINE) }
+                                onTimeMachineClick = { navController.navigate(Routes.TIME_MACHINE) },
+                                onCheatClick = { viewModel.openCheatMenuIfUnlocked() }
                             )
                         },
                         bottomBar = {
@@ -377,7 +381,7 @@ private fun LifeLoopRoot(
                                             onToggleHaptics = { viewModel.setHapticsEnabled(it) },
                                             onToggleDarkMode = { viewModel.setDarkModeEnabled(it) },
                                             onToggleTimeMachine = { viewModel.setTimeMachineEnabled(it) },
-                                            onVersionTap = { viewModel.onVersionTapped() },
+                                            onVersionTap = { viewModel.onVersionTapped(inGame = true) },
                                             onOpenCheatMenu = { viewModel.openCheatMenuIfUnlocked() },
                                             onStartFreshLife = {
                                                 creatorParentLegacy = null
@@ -385,6 +389,7 @@ private fun LifeLoopRoot(
                                                 navController.navigate(Routes.CREATOR)
                                             },
                                             onReturnToMenu = {
+                                                viewModel.closeCheatMenu()
                                                 navController.popBackStack(Routes.HOME_MENU, inclusive = false)
                                             }
                                         )
@@ -393,6 +398,20 @@ private fun LifeLoopRoot(
                             }
                         }
                     }
+                }
+
+                if (uiState.showCheatMenuSheet) {
+                    CheatMenuModalSheet(
+                        wallet = uiState.wallet,
+                        onDismiss = { viewModel.closeCheatMenu() },
+                        onAddMoney = { amount -> viewModel.cheatAddMoney(amount) },
+                        onAddTokens = { amount -> viewModel.cheatAddTokens(amount) },
+                        onMaxStats = { viewModel.cheatMaxStats() },
+                        onRefillShovel = { viewModel.cheatRefillShovel() },
+                        onToggleFreeTimeMachine = { viewModel.cheatToggleFlag(tmFree = it) },
+                        onToggleGodMode = { viewModel.cheatToggleFlag(godMode = it) },
+                        onToggleAllCareers = { viewModel.cheatToggleFlag(allCareers = it) }
+                    )
                 }
             }
         }
@@ -410,20 +429,6 @@ private fun LifeLoopRoot(
             errorText = uiState.cheatKeyError,
             onDismiss = { viewModel.dismissCheatKeyDialog() },
             onSubmit = { key -> viewModel.submitCheatKey(key) }
-        )
-    }
-
-    if (uiState.showCheatMenuSheet) {
-        CheatMenuModalSheet(
-            wallet = uiState.wallet,
-            onDismiss = { viewModel.closeCheatMenu() },
-            onAddMoney = { amount -> viewModel.cheatAddMoney(amount) },
-            onAddTokens = { amount -> viewModel.cheatAddTokens(amount) },
-            onMaxStats = { viewModel.cheatMaxStats() },
-            onRefillShovel = { viewModel.cheatRefillShovel() },
-            onToggleFreeTimeMachine = { viewModel.cheatToggleFlag(tmFree = it) },
-            onToggleGodMode = { viewModel.cheatToggleFlag(godMode = it) },
-            onToggleAllCareers = { viewModel.cheatToggleFlag(allCareers = it) }
         )
     }
 }
