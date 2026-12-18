@@ -1,0 +1,1135 @@
+package com.example.domain.engine
+
+import com.example.domain.model.*
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+data class SimulationResult(
+    val state: LifeState,
+    val tokensEarned: Int = 0,
+    val soundCue: SoundCue = SoundCue.AGE_UP
+)
+
+enum class SoundCue {
+    TAP,
+    AGE_UP,
+    MILESTONE,
+    WARNING,
+    REWIND,
+    DIG,
+    CHEAT
+}
+
+object SimulationEngine {
+
+    fun createNewLife(
+        firstName: String,
+        lastName: String,
+        gender: Gender,
+        country: CountryProfile,
+        background: BackgroundTier,
+        timeStepMode: TimeStepMode,
+        avatar: AvatarConfig,
+        traits: List<LifeTrait>,
+        generation: Int = 1,
+        parentLegacy: LifeState? = null,
+        inheritedChild: RelationshipPerson? = null,
+        seed: Int = Random.nextInt()
+    ): LifeState {
+        val r = Random(seed)
+        val lifeId = UUID.randomUUID().toString()
+
+        val startAgeMonths = if (inheritedChild != null) max(18 * 12, inheritedChild.ageMonths) else 0
+        val baseSmarts = (48 + r.nextInt(32)) + if (traits.contains(LifeTrait.PRODIGY)) 15 else 0
+        val baseHealth = (72 + r.nextInt(25)) + if (traits.contains(LifeTrait.ATHLETE)) 12 else 0
+        val baseLooks = 50 + r.nextInt(40)
+        val baseStrength = (40 + r.nextInt(25)) + if (traits.contains(LifeTrait.ATHLETE)) 18 else 0
+        val baseCharisma = (45 + r.nextInt(30)) + if (traits.contains(LifeTrait.CHARMING)) 16 else 0
+        val baseKarma = if (traits.contains(LifeTrait.REBEL)) 35 else 60
+
+        val inheritedCash = if (parentLegacy != null) {
+            (parentLegacy.money * (1.0 - country.taxRate)).coerceAtLeast(background.startingCash)
+        } else {
+            background.startingCash
+        }
+        val inheritedAssets = parentLegacy?.assets ?: emptyList()
+
+        val family = mutableListOf<RelationshipPerson>()
+        if (inheritedChild == null) {
+            family.add(
+                RelationshipPerson(
+                    id = UUID.randomUUID().toString(),
+                    name = "${SimulationCatalog.firstNamesFemale.random(r)} $lastName",
+                    role = RelationRole.MOTHER,
+                    ageMonths = (24 + r.nextInt(12)) * 12,
+                    closeness = 82 + background.familySupportBonus,
+                    generosity = 55 + background.familySupportBonus
+                )
+            )
+            family.add(
+                RelationshipPerson(
+                    id = UUID.randomUUID().toString(),
+                    name = "${SimulationCatalog.firstNamesMale.random(r)} $lastName",
+                    role = RelationRole.FATHER,
+                    ageMonths = (25 + r.nextInt(13)) * 12,
+                    closeness = 78 + background.familySupportBonus,
+                    generosity = 55 + background.familySupportBonus
+                )
+            )
+            if (r.nextFloat() < 0.55f) {
+                family.add(
+                    RelationshipPerson(
+                        id = UUID.randomUUID().toString(),
+                        name = "${(SimulationCatalog.firstNamesFemale + SimulationCatalog.firstNamesMale).random(r)} $lastName",
+                        role = RelationRole.SIBLING,
+                        ageMonths = (2 + r.nextInt(6)) * 12,
+                        closeness = 68,
+                        generosity = 45
+                    )
+                )
+            }
+        } else {
+            family.add(
+                RelationshipPerson(
+                    id = UUID.randomUUID().toString(),
+                    name = "${SimulationCatalog.firstNamesMale.random(r)} ${SimulationCatalog.lastNames.random(r)}",
+                    role = RelationRole.FRIEND,
+                    ageMonths = startAgeMonths,
+                    closeness = 72,
+                    generosity = 60
+                )
+            )
+        }
+
+        val initialEducation = when {
+            startAgeMonths >= 18 * 12 -> EducationLevel.HIGH_SCHOOL
+            startAgeMonths >= 6 * 12 -> EducationLevel.ELEMENTARY
+            else -> EducationLevel.NONE
+        }
+
+        val stats = RpgStats(
+            health = baseHealth,
+            happiness = 82 + r.nextInt(12),
+            smarts = baseSmarts,
+            looks = baseLooks,
+            strength = baseStrength,
+            charisma = baseCharisma,
+            karma = baseKarma,
+            discipline = 50 + if (traits.contains(LifeTrait.WORKAHOLIC)) 18 else 0
+        ).clamped()
+
+        val introTitle = if (generation == 1) "A New Loop Begins" else "Generation $generation Begins"
+        val introDesc = if (generation == 1) {
+            "Born in ${country.name} into a ${background.label.lowercase()} household. Pace set to ${timeStepMode.label}."
+        } else {
+            "You step into the legacy of ${parentLegacy?.fullName ?: "your family"} in ${country.name}. Pace set to ${timeStepMode.label}."
+        }
+
+        val initialState = LifeState(
+            lifeId = lifeId,
+            generation = generation,
+            parentLegacyName = parentLegacy?.fullName,
+            firstName = firstName.ifBlank { "Aria" },
+            lastName = lastName.ifBlank { "Mercier" },
+            gender = gender,
+            country = country,
+            timeStepMode = timeStepMode,
+            ageMonths = startAgeMonths,
+            startedAtAgeMonths = startAgeMonths,
+            avatar = avatar,
+            stats = stats,
+            skills = SkillSet(
+                coding = if (traits.contains(LifeTrait.PRODIGY)) 22 else 10,
+                finance = if (background == BackgroundTier.AFFLUENT) 20 else 10,
+                athletics = if (traits.contains(LifeTrait.ATHLETE)) 28 else 14,
+                arts = 12,
+                persuasion = if (traits.contains(LifeTrait.CHARMING)) 24 else 14,
+                streetSmarts = if (traits.contains(LifeTrait.REBEL)) 24 else 10
+            ).clamped(),
+            traits = traits,
+            money = inheritedCash,
+            peakNetWorth = inheritedCash + inheritedAssets.sumOf { it.value },
+            education = initialEducation,
+            assets = inheritedAssets,
+            relationships = family,
+            timeline = listOf(
+                LifeEventEntry(
+                    id = UUID.randomUUID().toString(),
+                    ageMonths = startAgeMonths,
+                    ageLabel = "Age ${startAgeMonths / 12}",
+                    category = EventCategory.MILESTONE,
+                    title = introTitle,
+                    description = introDesc,
+                    deltaSummary = if (inheritedCash > 0) "+${formatMoney(inheritedCash, country.currencySymbol)}" else ""
+                )
+            ),
+            statHistory = listOf(
+                LifeStatPoint(
+                    ageMonths = startAgeMonths,
+                    health = stats.health,
+                    happiness = stats.happiness,
+                    smarts = stats.smarts,
+                    looks = stats.looks,
+                    netWorth = inheritedCash + inheritedAssets.sumOf { it.value }
+                )
+            )
+        )
+        return initialState
+    }
+
+    fun advanceStep(
+        state: LifeState,
+        godMode: Boolean,
+        seed: Int = Random.nextInt()
+    ): SimulationResult {
+        if (!state.isAlive) return SimulationResult(state, 0, SoundCue.WARNING)
+        val r = Random(seed)
+        val stepMonths = state.timeStepMode.monthsPerStep
+        val fractionOfYear = stepMonths / 12.0
+        val newAgeMonths = state.ageMonths + stepMonths
+        val oldYears = state.ageYears
+        val newYears = newAgeMonths / 12
+        val crossedBirthday = newYears > oldYears
+
+        var stats = state.stats
+        var skills = state.skills
+        var money = state.money
+        var education = state.education
+        var major = state.universityMajor
+        var career = state.currentCareer
+        var highestCareer = state.highestCareerTitle
+        var prisonMonths = max(0, state.prisonMonthsRemaining - stepMonths)
+        var fame = state.fame
+        var followers = state.followers
+        val illnesses = state.activeIllnesses.toMutableList()
+        val newEntries = mutableListOf<LifeEventEntry>()
+        val achievements = state.achievementsUnlocked.toMutableList()
+        var tokensEarned = 0
+        var cue = SoundCue.AGE_UP
+
+        val ageLabel = state.copy(ageMonths = newAgeMonths).formattedAge()
+
+        // 1. Prison status handling
+        if (state.prisonMonthsRemaining > 0 && prisonMonths == 0) {
+            newEntries.add(
+                LifeEventEntry(
+                    id = UUID.randomUUID().toString(),
+                    ageMonths = newAgeMonths,
+                    ageLabel = ageLabel,
+                    category = EventCategory.CRIME,
+                    title = "Released From Prison",
+                    description = "You served your sentence and stepped back into society."
+                )
+            )
+            cue = SoundCue.MILESTONE
+        }
+
+        // 2. Education progression when crossing birthdays
+        if (prisonMonths == 0) {
+            if (newYears == 4 && education == EducationLevel.NONE) {
+                education = EducationLevel.PRESCHOOL
+                newEntries.add(milestone(newAgeMonths, ageLabel, "Started Preschool", "Your early curiosity begins to take shape."))
+                cue = SoundCue.MILESTONE
+            } else if (newYears == 6 && education.rank < EducationLevel.ELEMENTARY.rank) {
+                education = EducationLevel.ELEMENTARY
+                newEntries.add(milestone(newAgeMonths, ageLabel, "Entered Elementary School", "New classmates, new rivalries, and spelling bees await."))
+                cue = SoundCue.MILESTONE
+            } else if (newYears == 12 && education.rank < EducationLevel.HIGH_SCHOOL.rank) {
+                education = EducationLevel.HIGH_SCHOOL
+                newEntries.add(milestone(newAgeMonths, ageLabel, "Entered High School", "Clubs, exams, and teenage drama enter the picture."))
+                cue = SoundCue.MILESTONE
+            } else if (newYears == 18 && education == EducationLevel.HIGH_SCHOOL) {
+                newEntries.add(
+                    LifeEventEntry(
+                        id = UUID.randomUUID().toString(),
+                        ageMonths = newAgeMonths,
+                        ageLabel = ageLabel,
+                        category = EventCategory.MILESTONE,
+                        title = "Graduated High School",
+                        description = "Apply for University in Career, or jump straight into the workforce."
+                    )
+                )
+                cue = SoundCue.MILESTONE
+            }
+        }
+
+        // 3. Salary, Taxes, Living Cost & Career Progression
+        if (career != null && prisonMonths == 0) {
+            val netSalary = career.salaryAnnual * (1.0 - state.country.taxRate) * fractionOfYear
+            money += netSalary
+            val monthsNow = career.monthsInRole + stepMonths
+            val perfDelta = (if (state.traits.contains(LifeTrait.WORKAHOLIC)) 4 else 1) + r.nextInt(-3, 5)
+            val updatedPerf = (career.performance + perfDelta).coerceIn(10, 100)
+            career = career.copy(monthsInRole = monthsNow, performance = updatedPerf)
+
+            // Promotion check on anniversary
+            if (crossedBirthday && updatedPerf >= 80 && monthsNow >= 24) {
+                val promo = SimulationCatalog.nextPromotion(career)
+                if (promo != null && stats.smarts >= promo.minSmarts - 10) {
+                    career = promo.copy(performance = 72, monthsInRole = 0)
+                    highestCareer = promo.title
+                    tokensEarned += 1
+                    cue = SoundCue.MILESTONE
+                    newEntries.add(
+                        LifeEventEntry(
+                            id = UUID.randomUUID().toString(),
+                            ageMonths = newAgeMonths,
+                            ageLabel = ageLabel,
+                            category = EventCategory.CAREER,
+                            title = "Promoted to ${promo.title}!",
+                            description = "Your performance earned a major step up in ${promo.field}.",
+                            deltaSummary = "+${formatMoney(promo.salaryAnnual, state.country.currencySymbol)}/yr, +1 Token"
+                        )
+                    )
+                } else {
+                    val raise = (career.salaryAnnual * 0.05).roundToInt().toDouble()
+                    career = career.copy(salaryAnnual = career.salaryAnnual + raise)
+                    newEntries.add(
+                        LifeEventEntry(
+                            id = UUID.randomUUID().toString(),
+                            ageMonths = newAgeMonths,
+                            ageLabel = ageLabel,
+                            category = EventCategory.CAREER,
+                            title = "Annual Merit Raise",
+                            description = "Strong reviews boosted your salary as ${career.title}.",
+                            deltaSummary = "+${formatMoney(raise, state.country.currencySymbol)}/yr"
+                        )
+                    )
+                }
+            }
+        }
+
+        // Living expenses once adult (18+) and not in prison
+        if (newYears >= 18 && prisonMonths == 0) {
+            val col = state.country.costOfLivingAnnual * fractionOfYear * (if (state.assets.any { it.category == AssetCategory.REAL_ESTATE }) 0.55 else 1.0)
+            money -= col
+        }
+
+        // 4. Assets & Investments compounding
+        val updatedAssets = state.assets.map { asset ->
+            val drift = when (asset.category) {
+                AssetCategory.INVESTMENT -> {
+                    val skillEdge = (skills.finance / 100.0) * 0.04 + if (state.traits.contains(LifeTrait.LUCKY)) 0.02 else 0.0
+                    val volatility = when {
+                        asset.id.contains("crypto") -> (r.nextDouble() - 0.42) * 0.55
+                        asset.id.contains("tech") -> (r.nextDouble() - 0.38) * 0.30
+                        else -> (r.nextDouble() - 0.35) * 0.14
+                    }
+                    (asset.annualYieldRate + skillEdge + volatility) * fractionOfYear
+                }
+                AssetCategory.REAL_ESTATE -> (asset.annualYieldRate + (r.nextDouble() - 0.45) * 0.04) * fractionOfYear
+                AssetCategory.VEHICLE -> asset.annualYieldRate * fractionOfYear
+                AssetCategory.COLLECTIBLE -> 0.03 * fractionOfYear
+            }
+            money -= asset.annualUpkeep * fractionOfYear
+            val newVal = (asset.value * (1.0 + drift)).coerceAtLeast(100.0)
+            asset.copy(value = newVal)
+        }
+
+        // Fame passive royalties
+        if (fame > 15 && prisonMonths == 0) {
+            val royalty = fame * 120.0 * fractionOfYear
+            money += royalty
+            followers += (fame * 240L * stepMonths) / 12L
+        }
+
+        // 5. Health, Aging & Illnesses
+        val agingHealthDrain = when {
+            newYears >= 80 -> (4 * fractionOfYear).roundToInt().coerceAtLeast(1)
+            newYears >= 65 -> (2 * fractionOfYear).roundToInt()
+            else -> 0
+        }
+        val illnessDrain = illnesses.size * (3 * fractionOfYear).roundToInt().coerceAtLeast(1)
+        val prisonHappinessDrain = if (prisonMonths > 0) (4 * fractionOfYear).roundToInt().coerceAtLeast(1) else 0
+
+        if (!godMode) {
+            stats = stats.copy(
+                health = stats.health - agingHealthDrain - illnessDrain + (if (newYears < 25) 1 else 0),
+                happiness = stats.happiness - prisonHappinessDrain + r.nextInt(-2, 3),
+                looks = stats.looks - (if (newYears > 55 && crossedBirthday) 1 else 0)
+            ).clamped()
+        } else {
+            stats = stats.copy(health = 100, happiness = max(stats.happiness, 95)).clamped()
+        }
+
+        // Random illness chance
+        if (!godMode && illnesses.isEmpty() && r.nextFloat() < (0.04f * fractionOfYear.toFloat() + if (newYears > 60) 0.05f else 0f)) {
+            val bug = listOf("Seasonal Flu", "Migraine Cluster", "Hypertension", "Sports Sprain").random(r)
+            illnesses.add(bug)
+            cue = SoundCue.WARNING
+            newEntries.add(
+                LifeEventEntry(
+                    id = UUID.randomUUID().toString(),
+                    ageMonths = newAgeMonths,
+                    ageLabel = ageLabel,
+                    category = EventCategory.HEALTH,
+                    title = "Diagnosed: $bug",
+                    description = "Visit the Clinic in Activities to recover faster."
+                )
+            )
+        }
+
+        // 6. Relationship aging
+        val updatedRelationships = state.relationships.map { rel ->
+            if (!rel.isAlive) rel else {
+                val relNewAge = rel.ageMonths + stepMonths
+                val relYears = relNewAge / 12
+                val diesNaturally = rel.role != RelationRole.CHILD && relYears > 82 && r.nextFloat() < (0.14f * fractionOfYear.toFloat())
+                if (diesNaturally) {
+                    newEntries.add(
+                        LifeEventEntry(
+                            id = UUID.randomUUID().toString(),
+                            ageMonths = newAgeMonths,
+                            ageLabel = ageLabel,
+                            category = EventCategory.RELATIONSHIP,
+                            title = "${rel.name} Passed Away",
+                            description = "Your ${rel.role.label.lowercase()} passed peacefully at age $relYears."
+                        )
+                    )
+                    stats = stats.copy(happiness = stats.happiness - 18).clamped()
+                    rel.copy(ageMonths = relNewAge, isAlive = false)
+                } else {
+                    rel.copy(ageMonths = relNewAge, closeness = (rel.closeness - (if (crossedBirthday) 1 else 0)).coerceIn(5, 100))
+                }
+            }
+        }
+
+        // 7. Dynamic Branching Event Decision
+        val pendingDecision = if (state.pendingDecision == null && prisonMonths == 0 && r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f))) {
+            generateDecision(newYears, career, state.relationships, r)
+        } else {
+            state.pendingDecision
+        }
+
+        // 8. Achievements & Token Rewards
+        val netWorthNow = money + updatedAssets.sumOf { it.value }
+        val peakNetWorth = max(state.peakNetWorth, netWorthNow)
+        fun unlockAchievement(id: String, rewardTokens: Int, label: String) {
+            if (!achievements.contains(id)) {
+                achievements.add(id)
+                tokensEarned += rewardTokens
+                cue = SoundCue.MILESTONE
+                newEntries.add(
+                    LifeEventEntry(
+                        id = UUID.randomUUID().toString(),
+                        ageMonths = newAgeMonths,
+                        ageLabel = ageLabel,
+                        category = EventCategory.MILESTONE,
+                        title = "Achievement: $label",
+                        description = "Milestone unlocked!",
+                        deltaSummary = "+$rewardTokens Token${if (rewardTokens > 1) "s" else ""}"
+                    )
+                )
+            }
+        }
+        if (newYears >= 18 && oldYears < 18) unlockAchievement("adulthood", 1, "Coming of Age")
+        if (netWorthNow >= 100_000.0) unlockAchievement("six_figures", 2, "Six-Figure Club")
+        if (netWorthNow >= 1_000_000.0) unlockAchievement("millionaire", 3, "Self-Made Millionaire")
+        if (fame >= 60) unlockAchievement("celebrity", 2, "Household Name")
+        if (newYears >= 80) unlockAchievement("octogenarian", 2, "Golden Octogenarian")
+
+        // 9. Mortality check
+        var isAlive = true
+        var deathCause: String? = null
+        if (!godMode) {
+            if (stats.health <= 0) {
+                isAlive = false
+                deathCause = if (illnesses.isNotEmpty()) "Complications from ${illnesses.first()}" else "Organ Failure"
+            } else if (newYears >= 95 && r.nextFloat() < (0.28f * fractionOfYear.toFloat())) {
+                isAlive = false
+                deathCause = "Peaceful Old Age"
+            } else if (newYears >= 112) {
+                isAlive = false
+                deathCause = "Natural Longevity Limit"
+            }
+        }
+        if (!isAlive) {
+            cue = SoundCue.WARNING
+            newEntries.add(
+                LifeEventEntry(
+                    id = UUID.randomUUID().toString(),
+                    ageMonths = newAgeMonths,
+                    ageLabel = ageLabel,
+                    category = EventCategory.SYSTEM,
+                    title = "End of Life",
+                    description = "${state.fullName} passed away at age $newYears ($deathCause)."
+                )
+            )
+        } else if (newEntries.isEmpty()) {
+            val quietLine = when {
+                prisonMonths > 0 -> "Served another stretch behind bars keeping your head down."
+                newYears < 6 -> "Learned new words and explored the living room."
+                newYears < 18 -> "Focused on classes, friends, and growing up."
+                career != null -> "Put in steady work as ${career.title}."
+                else -> "Reflected on life and searched for your next opportunity."
+            }
+            newEntries.add(
+                LifeEventEntry(
+                    id = UUID.randomUUID().toString(),
+                    ageMonths = newAgeMonths,
+                    ageLabel = ageLabel,
+                    category = EventCategory.SYSTEM,
+                    title = ageLabel,
+                    description = quietLine
+                )
+            )
+        }
+
+        val updatedStatHistory = (state.statHistory + LifeStatPoint(
+            ageMonths = newAgeMonths,
+            health = stats.health,
+            happiness = stats.happiness,
+            smarts = stats.smarts,
+            looks = stats.looks,
+            netWorth = netWorthNow
+        )).takeLast(120)
+
+        val updatedState = state.copy(
+            ageMonths = newAgeMonths,
+            isAlive = isAlive,
+            deathCause = deathCause,
+            stats = stats,
+            skills = skills,
+            money = money,
+            peakNetWorth = peakNetWorth,
+            education = education,
+            universityMajor = major,
+            currentCareer = career,
+            highestCareerTitle = highestCareer,
+            assets = updatedAssets,
+            relationships = updatedRelationships,
+            achievementsUnlocked = achievements,
+            activeIllnesses = illnesses,
+            fame = fame,
+            followers = followers,
+            prisonMonthsRemaining = prisonMonths,
+            timeline = (newEntries + state.timeline).take(150),
+            statHistory = updatedStatHistory,
+            pendingDecision = if (isAlive) pendingDecision else null
+        )
+
+        return SimulationResult(updatedState, tokensEarned, cue)
+    }
+
+    fun resolveDecision(state: LifeState, choiceId: String, seed: Int = Random.nextInt()): SimulationResult {
+        val decision = state.pendingDecision ?: return SimulationResult(state, 0, SoundCue.TAP)
+        val r = Random(seed)
+        val ageLabel = state.formattedAge()
+        var stats = state.stats
+        var skills = state.skills
+        var money = state.money
+        var karma = stats.karma
+        var fame = state.fame
+        var cue = SoundCue.TAP
+        var tokens = 0
+
+        val outcomeText: String
+        val deltaText: String
+
+        when {
+            decision.id == "school_contest" && choiceId == "enter" -> {
+                val score = stats.smarts + skills.coding + r.nextInt(30)
+                if (score >= 95) {
+                    money += 1500.0
+                    stats = stats.copy(smarts = stats.smarts + 6, happiness = stats.happiness + 10)
+                    tokens += 1
+                    cue = SoundCue.MILESTONE
+                    outcomeText = "You won first place in the regional logic & coding challenge!"
+                    deltaText = "+$1,500, +6 Smarts, +1 Token"
+                } else {
+                    stats = stats.copy(smarts = stats.smarts + 3, happiness = stats.happiness + 2)
+                    outcomeText = "You finished in the top ten and sharpened your problem solving."
+                    deltaText = "+3 Smarts"
+                }
+            }
+            decision.id == "work_dilemma" && choiceId == "whistleblow" -> {
+                karma += 14
+                stats = stats.copy(karma = karma, discipline = stats.discipline + 6, happiness = stats.happiness + 4)
+                cue = SoundCue.MILESTONE
+                outcomeText = "Management commended your integrity and tightened compliance."
+                deltaText = "+14 Karma, +6 Discipline"
+            }
+            decision.id == "work_dilemma" && choiceId == "profit" -> {
+                val caught = r.nextFloat() < 0.35f
+                if (caught) {
+                    money = max(0.0, money - 2500.0)
+                    stats = stats.copy(karma = karma - 15, happiness = stats.happiness - 12)
+                    cue = SoundCue.WARNING
+                    outcomeText = "Auditors flagged the shortcut and fined you!"
+                    deltaText = "-$2,500, -15 Karma"
+                } else {
+                    money += 6500.0
+                    stats = stats.copy(karma = karma - 8, happiness = stats.happiness + 6)
+                    skills = skills.copy(finance = skills.finance + 5)
+                    cue = SoundCue.MILESTONE
+                    outcomeText = "Your aggressive play paid off quietly with a fat bonus."
+                    deltaText = "+$6,500, +5 Finance"
+                }
+            }
+            decision.id == "stranger_wallet" && choiceId == "return" -> {
+                stats = stats.copy(karma = karma + 15, happiness = stats.happiness + 8)
+                money += 250.0
+                cue = SoundCue.MILESTONE
+                outcomeText = "The grateful owner insisted on giving you a reward."
+                deltaText = "+$250, +15 Karma"
+            }
+            decision.id == "stranger_wallet" && choiceId == "keep" -> {
+                money += 900.0
+                stats = stats.copy(karma = karma - 12)
+                outcomeText = "You pocketed the cash, though guilt lingers."
+                deltaText = "+$900, -12 Karma"
+            }
+            decision.id == "viral_collab" && choiceId == "accept" -> {
+                val charmScore = stats.charisma + skills.persuasion + r.nextInt(35)
+                if (charmScore >= 90) {
+                    fame = (fame + 14).coerceAtMost(100)
+                    money += 4200.0
+                    stats = stats.copy(happiness = stats.happiness + 12, charisma = stats.charisma + 4)
+                    cue = SoundCue.MILESTONE
+                    outcomeText = "The collaboration trended across feeds for days!"
+                    deltaText = "+$4,200, +14 Fame"
+                } else {
+                    fame = (fame + 4).coerceAtMost(100)
+                    stats = stats.copy(happiness = stats.happiness + 3)
+                    outcomeText = "Modest views, good networking experience."
+                    deltaText = "+4 Fame"
+                }
+            }
+            else -> {
+                stats = stats.copy(happiness = stats.happiness + 2, discipline = stats.discipline + 2)
+                outcomeText = "You played it safe and stayed focused on your routine."
+                deltaText = "+2 Discipline"
+            }
+        }
+
+        val entry = LifeEventEntry(
+            id = UUID.randomUUID().toString(),
+            ageMonths = state.ageMonths,
+            ageLabel = ageLabel,
+            category = decision.category,
+            title = decision.title,
+            description = outcomeText,
+            deltaSummary = deltaText
+        )
+
+        return SimulationResult(
+            state = state.copy(
+                stats = stats.clamped(),
+                skills = skills.clamped(),
+                money = money,
+                fame = fame,
+                pendingDecision = null,
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            tokensEarned = tokens,
+            soundCue = cue
+        )
+    }
+
+    fun performActivity(
+        state: LifeState,
+        action: ActivityAction,
+        seed: Int = Random.nextInt()
+    ): SimulationResult {
+        if (!state.isAlive) return SimulationResult(state, 0, SoundCue.WARNING)
+        if (state.money < action.costMoney) {
+            val brokeEntry = milestone(state.ageMonths, state.formattedAge(), "Insufficient Funds", "You need ${formatMoney(action.costMoney, state.country.currencySymbol)} for ${action.title}.")
+            return SimulationResult(state.copy(timeline = (listOf(brokeEntry) + state.timeline).take(150)), 0, SoundCue.WARNING)
+        }
+
+        val r = Random(seed)
+        var stats = state.stats
+        var skills = state.skills
+        var money = state.money - action.costMoney
+        var illnesses = state.activeIllnesses
+        var fame = state.fame
+        var followers = state.followers
+        var prisonMonths = state.prisonMonthsRemaining
+        var criminalCount = state.criminalRecordCount
+        var avatar = state.avatar
+        var cue = SoundCue.TAP
+        var tokens = 0
+
+        val title: String
+        val desc: String
+        val delta: String
+        val cat: EventCategory
+
+        when (action) {
+            ActivityAction.MEDITATE -> {
+                cat = EventCategory.HEALTH
+                stats = stats.copy(happiness = stats.happiness + 7, discipline = stats.discipline + 4, health = stats.health + 2)
+                title = "Mindful Reset"
+                desc = "Twenty quiet minutes cleared mental clutter."
+                delta = "+7 Happiness, +4 Discipline"
+            }
+            ActivityAction.LIBRARY_STUDY -> {
+                cat = EventCategory.MILESTONE
+                val boost = if (state.traits.contains(LifeTrait.PRODIGY)) 5 else 3
+                stats = stats.copy(smarts = stats.smarts + boost, discipline = stats.discipline + 2)
+                skills = skills.copy(coding = skills.coding + boost, finance = skills.finance + boost)
+                title = "Deep Study Session"
+                desc = "You worked through technical textbooks and market notes."
+                delta = "+$boost Smarts, +$boost Coding & Finance"
+            }
+            ActivityAction.DOCTOR_VISIT -> {
+                cat = EventCategory.HEALTH
+                if (illnesses.isNotEmpty()) {
+                    val cured = illnesses.first()
+                    illnesses = illnesses.drop(1)
+                    stats = stats.copy(health = stats.health + 14, happiness = stats.happiness + 5)
+                    cue = SoundCue.MILESTONE
+                    title = "Treated $cured"
+                    desc = "Medication and rest cleared your symptoms."
+                    delta = "+14 Health, -${formatMoney(action.costMoney, state.country.currencySymbol)}"
+                } else {
+                    stats = stats.copy(health = stats.health + 4)
+                    title = "Routine Physical"
+                    desc = "Doctor confirmed your vitals are steady."
+                    delta = "+4 Health"
+                }
+            }
+            ActivityAction.THERAPY_SESSION -> {
+                cat = EventCategory.HEALTH
+                stats = stats.copy(happiness = stats.happiness + 14, discipline = stats.discipline + 4)
+                cue = SoundCue.MILESTONE
+                title = "Counseling Breakthrough"
+                desc = "You unpacked old stress patterns with a specialist."
+                delta = "+14 Happiness, +4 Discipline"
+            }
+            ActivityAction.SOCIAL_MEDIA_POST -> {
+                cat = EventCategory.MINIGAME
+                val viralRoll = stats.charisma + skills.arts + r.nextInt(40)
+                if (viralRoll >= 95) {
+                    val gain = 8500L + r.nextInt(15000)
+                    followers += gain
+                    fame = (fame + 9).coerceAtMost(100)
+                    money += 750.0
+                    cue = SoundCue.MILESTONE
+                    title = "Clip Went Viral!"
+                    desc = "Your post surged across the feed."
+                    delta = "+$gain followers, +9 Fame, +$750"
+                } else {
+                    val gain = 180L + r.nextInt(450)
+                    followers += gain
+                    skills = skills.copy(arts = skills.arts + 2)
+                    title = "Published New Post"
+                    desc = "Steady engagement from your growing niche."
+                    delta = "+$gain followers, +2 Arts"
+                }
+            }
+            ActivityAction.LOTTERY_TICKET -> {
+                cat = EventCategory.FINANCE
+                val luckyEdge = if (state.traits.contains(LifeTrait.LUCKY)) 0.05f else 0.015f
+                val roll = r.nextFloat()
+                when {
+                    roll < luckyEdge -> {
+                        val jackpot = 50000.0
+                        money += jackpot
+                        stats = stats.copy(happiness = stats.happiness + 25)
+                        tokens += 1
+                        cue = SoundCue.MILESTONE
+                        title = "Lottery Jackpot!"
+                        desc = "Every single number lined up!"
+                        delta = "+$50,000, +1 Token"
+                    }
+                    roll < 0.22f -> {
+                        money += 120.0
+                        title = "Small Scratch Win"
+                        desc = "Matched two bonus numbers."
+                        delta = "+$120"
+                    }
+                    else -> {
+                        stats = stats.copy(happiness = stats.happiness - 1)
+                        title = "Blank Ticket"
+                        desc = "Better luck next draw."
+                        delta = "-$20"
+                    }
+                }
+            }
+            ActivityAction.SMALL_CRIME -> {
+                cat = EventCategory.CRIME
+                val successChance = 0.50f + (skills.streetSmarts / 250f) + if (state.traits.contains(LifeTrait.REBEL)) 0.12f else 0f
+                if (r.nextFloat() < successChance) {
+                    val loot = 350.0 + r.nextInt(650)
+                    money += loot
+                    skills = skills.copy(streetSmarts = skills.streetSmarts + 4)
+                    stats = stats.copy(karma = stats.karma - 10)
+                    title = "Clean Pickpocket"
+                    desc = "Slipped away into the crowd unnoticed."
+                    delta = "+${formatMoney(loot, state.country.currencySymbol)}, -10 Karma"
+                } else {
+                    prisonMonths = 12
+                    criminalCount += 1
+                    avatar = avatar.copy(outfit = OutfitStyle.PRISON_JUMPSUIT)
+                    stats = stats.copy(happiness = stats.happiness - 20, karma = stats.karma - 15)
+                    cue = SoundCue.WARNING
+                    title = "Arrested!"
+                    desc = "Security caught you red-handed. Sentenced to 12 months."
+                    delta = "12 mo Prison, -20 Happiness"
+                }
+            }
+            ActivityAction.BIG_HEIST -> {
+                cat = EventCategory.CRIME
+                val successChance = 0.25f + (skills.streetSmarts / 200f) + (stats.smarts / 300f)
+                if (r.nextFloat() < successChance) {
+                    val loot = 45000.0 + r.nextInt(35000)
+                    money += loot
+                    skills = skills.copy(streetSmarts = skills.streetSmarts + 8)
+                    stats = stats.copy(karma = stats.karma - 25, happiness = stats.happiness + 12)
+                    cue = SoundCue.MILESTONE
+                    title = "Vault Heist Pulled Off!"
+                    desc = "Bypassed the alarms before dawn."
+                    delta = "+${formatMoney(loot, state.country.currencySymbol)}, -25 Karma"
+                } else {
+                    prisonMonths = 36
+                    criminalCount += 1
+                    avatar = avatar.copy(outfit = OutfitStyle.PRISON_JUMPSUIT)
+                    stats = stats.copy(happiness = stats.happiness - 30, karma = stats.karma - 25)
+                    cue = SoundCue.WARNING
+                    title = "Heist Busted!"
+                    desc = "Police surrounded the perimeter. Sentenced to 3 years."
+                    delta = "36 mo Prison"
+                }
+            }
+            ActivityAction.VOLUNTEER -> {
+                cat = EventCategory.RELATIONSHIP
+                stats = stats.copy(karma = stats.karma + 12, happiness = stats.happiness + 8, charisma = stats.charisma + 2)
+                cue = SoundCue.MILESTONE
+                title = "Community Kitchen Shift"
+                desc = "Helped organize supplies for local families."
+                delta = "+12 Karma, +8 Happiness"
+            }
+            ActivityAction.VACATION -> {
+                cat = EventCategory.HEALTH
+                stats = stats.copy(happiness = stats.happiness + 20, health = stats.health + 6)
+                cue = SoundCue.MILESTONE
+                title = "Coastal Escape"
+                desc = "Three days off-grid restored your spark."
+                delta = "+20 Happiness, +6 Health"
+            }
+            else -> {
+                cat = EventCategory.MINIGAME
+                title = action.title
+                desc = "Completed activity."
+                delta = ""
+            }
+        }
+
+        val entry = LifeEventEntry(
+            id = UUID.randomUUID().toString(),
+            ageMonths = state.ageMonths,
+            ageLabel = state.formattedAge(),
+            category = cat,
+            title = title,
+            description = desc,
+            deltaSummary = delta
+        )
+
+        return SimulationResult(
+            state = state.copy(
+                stats = stats.clamped(),
+                skills = skills.clamped(),
+                money = money,
+                peakNetWorth = max(state.peakNetWorth, money + state.totalAssetValue),
+                activeIllnesses = illnesses,
+                fame = fame,
+                followers = followers,
+                prisonMonthsRemaining = prisonMonths,
+                criminalRecordCount = criminalCount,
+                avatar = avatar,
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            tokensEarned = tokens,
+            soundCue = cue
+        )
+    }
+
+    fun applyForCareer(state: LifeState, template: CareerInfo, unlockAll: Boolean): SimulationResult {
+        if (!state.isAlive || state.prisonMonthsRemaining > 0) return SimulationResult(state, 0, SoundCue.WARNING)
+        val meetsEdu = unlockAll || state.education.rank >= template.minEducation.rank
+        val meetsStats = unlockAll || (state.stats.smarts >= template.minSmarts && state.stats.charisma >= template.minCharisma)
+
+        return if (meetsEdu && meetsStats) {
+            val outfit = when (template.field) {
+                "Medicine" -> OutfitStyle.SCRUBS
+                "Finance", "Law", "Corporate" -> OutfitStyle.BLAZER
+                "Arts & Media" -> OutfitStyle.HOODIE
+                else -> OutfitStyle.CASUAL_TEE
+            }
+            val entry = milestone(
+                state.ageMonths,
+                state.formattedAge(),
+                "Hired: ${template.title}",
+                "You landed a role in ${template.field} paying ${formatMoney(template.salaryAnnual, state.country.currencySymbol)}/yr."
+            )
+            SimulationResult(
+                state = state.copy(
+                    currentCareer = template.copy(performance = 70, monthsInRole = 0),
+                    highestCareerTitle = if (state.highestCareerTitle == "Unemployed") template.title else state.highestCareerTitle,
+                    avatar = state.avatar.copy(outfit = outfit),
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                soundCue = SoundCue.MILESTONE
+            )
+        } else {
+            val reason = if (!meetsEdu) "Requires ${template.minEducation.label}." else "Needs Smarts ${template.minSmarts}+ & Charisma ${template.minCharisma}+."
+            val entry = milestone(state.ageMonths, state.formattedAge(), "Application Rejected", "${template.title}: $reason")
+            SimulationResult(
+                state = state.copy(timeline = (listOf(entry) + state.timeline).take(150)),
+                soundCue = SoundCue.WARNING
+            )
+        }
+    }
+
+    fun enrollUniversity(state: LifeState, major: String, gradSchool: Boolean = false): SimulationResult {
+        val cost = if (gradSchool) 18000.0 else 12000.0
+        val scholarship = state.stats.smarts >= 80
+        val actualCost = if (scholarship) 0.0 else cost
+        if (state.money < actualCost) {
+            val entry = milestone(state.ageMonths, state.formattedAge(), "Tuition Shortfall", "Need ${formatMoney(actualCost, state.country.currencySymbol)} to enroll.")
+            return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+        }
+        val nextLevel = if (gradSchool) EducationLevel.GRAD_SCHOOL else EducationLevel.UNIVERSITY
+        val desc = if (scholarship) "Awarded a merit scholarship for $major!" else "Enrolled in $major (${formatMoney(actualCost, state.country.currencySymbol)})."
+        val entry = milestone(state.ageMonths, state.formattedAge(), "${nextLevel.label} Enrolled", desc)
+        return SimulationResult(
+            state = state.copy(
+                money = state.money - actualCost,
+                education = nextLevel,
+                universityMajor = major,
+                stats = state.stats.copy(smarts = state.stats.smarts + 8, happiness = state.stats.happiness + 6).clamped(),
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = SoundCue.MILESTONE
+        )
+    }
+
+    fun interactRelationship(
+        state: LifeState,
+        personId: String,
+        action: String,
+        seed: Int = Random.nextInt()
+    ): SimulationResult {
+        val person = state.relationships.firstOrNull { it.id == personId } ?: return SimulationResult(state)
+        if (!person.isAlive) return SimulationResult(state, soundCue = SoundCue.WARNING)
+        val r = Random(seed)
+        var money = state.money
+        var stats = state.stats
+        var relationships = state.relationships
+        var cue = SoundCue.TAP
+        val msg: String
+
+        when (action) {
+            "spend_time" -> {
+                relationships = relationships.map { if (it.id == personId) it.copy(closeness = (it.closeness + 10).coerceAtMost(100)) else it }
+                stats = stats.copy(happiness = stats.happiness + 6)
+                msg = "Spent quality time with ${person.name} (+10 closeness)."
+            }
+            "gift" -> {
+                if (money < 250.0) return SimulationResult(state, soundCue = SoundCue.WARNING)
+                money -= 250.0
+                relationships = relationships.map { if (it.id == personId) it.copy(closeness = (it.closeness + 16).coerceAtMost(100)) else it }
+                stats = stats.copy(happiness = stats.happiness + 5, karma = stats.karma + 3)
+                cue = SoundCue.MILESTONE
+                msg = "Surprised ${person.name} with a thoughtful gift (+16 closeness)."
+            }
+            "propose" -> {
+                if (person.closeness >= 70 && r.nextFloat() < 0.85f) {
+                    relationships = relationships.map { if (it.id == personId) it.copy(role = RelationRole.SPOUSE, closeness = 100) else it }
+                    stats = stats.copy(happiness = stats.happiness + 20)
+                    cue = SoundCue.MILESTONE
+                    msg = "${person.name} said YES! You are now married."
+                } else {
+                    relationships = relationships.map { if (it.id == personId) it.copy(closeness = (it.closeness - 18).coerceAtLeast(0)) else it }
+                    stats = stats.copy(happiness = stats.happiness - 12)
+                    cue = SoundCue.WARNING
+                    msg = "${person.name} declined the proposal."
+                }
+            }
+            "have_child" -> {
+                val childName = (SimulationCatalog.firstNamesFemale + SimulationCatalog.firstNamesMale).random(r)
+                val child = RelationshipPerson(
+                    id = UUID.randomUUID().toString(),
+                    name = "$childName ${state.lastName}",
+                    role = RelationRole.CHILD,
+                    ageMonths = 0,
+                    closeness = 95,
+                    generosity = 60
+                )
+                relationships = relationships + child
+                stats = stats.copy(happiness = stats.happiness + 18)
+                cue = SoundCue.MILESTONE
+                msg = "Welcomed ${child.name} into the world!"
+            }
+            else -> {
+                relationships = relationships.filterNot { it.id == personId }
+                stats = stats.copy(happiness = stats.happiness - 8)
+                msg = "Parted ways with ${person.name}."
+            }
+        }
+
+        val entry = LifeEventEntry(
+            id = UUID.randomUUID().toString(),
+            ageMonths = state.ageMonths,
+            ageLabel = state.formattedAge(),
+            category = EventCategory.RELATIONSHIP,
+            title = person.name,
+            description = msg
+        )
+        return SimulationResult(
+            state = state.copy(
+                money = money,
+                stats = stats.clamped(),
+                relationships = relationships,
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = cue
+        )
+    }
+
+    fun meetSomeoneNew(state: LifeState, kind: String, seed: Int = Random.nextInt()): SimulationResult {
+        val r = Random(seed)
+        val first = (SimulationCatalog.firstNamesFemale + SimulationCatalog.firstNamesMale).random(r)
+        val last = SimulationCatalog.lastNames.random(r)
+        val newPerson = when (kind) {
+            "pet" -> RelationshipPerson(
+                id = UUID.randomUUID().toString(),
+                name = SimulationCatalog.petNames.random(r),
+                role = RelationRole.PET,
+                ageMonths = 12,
+                closeness = 90,
+                generosity = 100
+            )
+            "romance" -> RelationshipPerson(
+                id = UUID.randomUUID().toString(),
+                name = "$first $last",
+                role = RelationRole.PARTNER,
+                ageMonths = (state.ageMonths + r.nextInt(-24, 25)).coerceAtLeast(18 * 12),
+                closeness = 68 + r.nextInt(20),
+                generosity = 50 + r.nextInt(40)
+            )
+            else -> RelationshipPerson(
+                id = UUID.randomUUID().toString(),
+                name = "$first $last",
+                role = RelationRole.FRIEND,
+                ageMonths = state.ageMonths,
+                closeness = 62 + r.nextInt(25),
+                generosity = 50 + r.nextInt(40)
+            )
+        }
+        val entry = milestone(state.ageMonths, state.formattedAge(), "New ${newPerson.role.label}", "You connected with ${newPerson.name}.")
+        return SimulationResult(
+            state = state.copy(
+                relationships = state.relationships + newPerson,
+                stats = state.stats.copy(happiness = state.stats.happiness + 6).clamped(),
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = SoundCue.MILESTONE
+        )
+    }
+
+    fun buyAsset(state: LifeState, template: AssetItem): SimulationResult {
+        if (state.money < template.value) {
+            val entry = milestone(state.ageMonths, state.formattedAge(), "Cannot Afford ${template.name}", "Requires ${formatMoney(template.value, state.country.currencySymbol)}.")
+            return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+        }
+        val bought = template.copy(id = "${template.id}_${UUID.randomUUID().toString().take(6)}")
+        val entry = milestone(state.ageMonths, state.formattedAge(), "Acquired ${template.name}", "Added to your asset portfolio.")
+        return SimulationResult(
+            state = state.copy(
+                money = state.money - template.value,
+                assets = state.assets + bought,
+                stats = state.stats.copy(happiness = state.stats.happiness + 7).clamped(),
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = SoundCue.MILESTONE
+        )
+    }
+
+    fun sellAsset(state: LifeState, assetId: String): SimulationResult {
+        val asset = state.assets.firstOrNull { it.id == assetId } ?: return SimulationResult(state)
+        val entry = milestone(state.ageMonths, state.formattedAge(), "Sold ${asset.name}", "Netted ${formatMoney(asset.value, state.country.currencySymbol)}.")
+        return SimulationResult(
+            state = state.copy(
+                money = state.money + asset.value,
+                assets = state.assets.filterNot { it.id == assetId },
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = SoundCue.MILESTONE
+        )
+    }
+
+    private fun generateDecision(
+        years: Int,
+        career: CareerInfo?,
+        relationships: List<RelationshipPerson>,
+        r: Random
+    ): PendingDecision {
+        return when {
+            years in 7..17 -> PendingDecision(
+                id = "school_contest",
+                category = EventCategory.MILESTONE,
+                title = "Regional Logic Olympiad",
+                prompt = "Your teacher nominated you for an academic challenge with a cash prize.",
+                choices = listOf(
+                    DecisionChoice("enter", "Compete All-Out", "Tests Smarts & Coding skills", "Skill Check"),
+                    DecisionChoice("skip", "Skip & Relax", "Focus on daily routine", "Safe")
+                )
+            )
+            career != null && r.nextFloat() < 0.45f -> PendingDecision(
+                id = "work_dilemma",
+                category = EventCategory.CAREER,
+                title = "Quarterly Ledger Shortcut",
+                prompt = "A colleague suggests booking next quarter's contract early to inflate bonuses.",
+                choices = listOf(
+                    DecisionChoice("whistleblow", "Report to Compliance", "Protects Karma & Discipline", "High Karma"),
+                    DecisionChoice("profit", "Take the Aggressive Bonus", "Chance at +$6,500 or audit fine", "High Risk")
+                )
+            )
+            years >= 18 && r.nextFloat() < 0.5f -> PendingDecision(
+                id = "viral_collab",
+                category = EventCategory.MINIGAME,
+                title = "Creator Spotlight Offer",
+                prompt = "A rising media host invited you onto a live roundtable.",
+                choices = listOf(
+                    DecisionChoice("accept", "Join the Broadcast", "Tests Charisma & Persuasion for Fame", "Fame Check"),
+                    DecisionChoice("decline", "Politely Decline", "Stay low-key", "Safe")
+                )
+            )
+            else -> PendingDecision(
+                id = "stranger_wallet",
+                category = EventCategory.RELATIONSHIP,
+                title = "Dropped Leather Wallet",
+                prompt = "Outside a coffee shop, you spot a thick wallet resting by a bench.",
+                choices = listOf(
+                    DecisionChoice("return", "Track Down the Owner", "+Karma and possible reward", "Good"),
+                    DecisionChoice("keep", "Pocket the Cash", "+$900, -Karma", "Shady")
+                )
+            )
+        }
+    }
+
+    private fun milestone(ageMonths: Int, ageLabel: String, title: String, desc: String): LifeEventEntry =
+        LifeEventEntry(
+            id = UUID.randomUUID().toString(),
+            ageMonths = ageMonths,
+            ageLabel = ageLabel,
+            category = EventCategory.MILESTONE,
+            title = title,
+            description = desc
+        )
+
+    fun formatMoney(amount: Double, symbol: String = "$"): String {
+        val absVal = kotlin.math.abs(amount)
+        val sign = if (amount < 0) "-" else ""
+        return when {
+            absVal >= 1_000_000_000 -> "$sign$symbol${"%.2f".format(absVal / 1_000_000_000)}B"
+            absVal >= 1_000_000 -> "$sign$symbol${"%.2f".format(absVal / 1_000_000)}M"
+            absVal >= 10_000 -> "$sign$symbol${"%.1f".format(absVal / 1_000)}K"
+            else -> "$sign$symbol${"%,d".format(absVal.roundToInt())}"
+        }
+    }
+}

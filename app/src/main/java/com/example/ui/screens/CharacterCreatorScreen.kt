@@ -1,0 +1,346 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.domain.engine.SimulationCatalog
+import com.example.domain.model.*
+import com.example.ui.components.AvatarView
+import kotlin.random.Random
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun CharacterCreatorScreen(
+    parentLegacy: LifeState? = null,
+    inheritedChild: RelationshipPerson? = null,
+    canNavigateBack: Boolean = false,
+    onBack: () -> Unit = {},
+    onCustomizeAvatar: (AvatarConfig, (AvatarConfig) -> Unit) -> Unit = { _, _ -> },
+    onStartLife: (
+        firstName: String,
+        lastName: String,
+        gender: Gender,
+        country: CountryProfile,
+        background: BackgroundTier,
+        timeStepMode: TimeStepMode,
+        avatar: AvatarConfig,
+        traits: List<LifeTrait>
+    ) -> Unit
+) {
+    val isNextGen = parentLegacy != null
+    val initialGender = remember { Gender.entries.random() }
+    var gender by remember { mutableStateOf(initialGender) }
+    var firstName by remember {
+        mutableStateOf(
+            inheritedChild?.name?.substringBefore(" ")
+                ?: if (initialGender == Gender.FEMALE) SimulationCatalog.firstNamesFemale.random() else SimulationCatalog.firstNamesMale.random()
+        )
+    }
+    var lastName by remember {
+        mutableStateOf(parentLegacy?.lastName ?: SimulationCatalog.lastNames.random())
+    }
+    var country by remember { mutableStateOf(parentLegacy?.country ?: SimulationCatalog.countries.first()) }
+    var background by remember { mutableStateOf(if (isNextGen) BackgroundTier.AFFLUENT else BackgroundTier.MIDDLE_CLASS) }
+    var timeStepMode by remember { mutableStateOf(parentLegacy?.timeStepMode ?: TimeStepMode.ANNUM) }
+    var avatar by remember {
+        mutableStateOf(
+            if (parentLegacy != null) AvatarConfig.inheritFrom(parentLegacy.avatar) else AvatarConfig.random()
+        )
+    }
+    var traits by remember {
+        mutableStateOf(LifeTrait.entries.shuffled().take(2))
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = if (isNextGen) "Generation ${parentLegacy!!.generation + 1}" else "LifeLoop",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = if (isNextGen) "Continue Your Legacy" else "your life in your screen",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                navigationIcon = {
+                    if (canNavigateBack) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            val g = Gender.entries.random()
+                            gender = g
+                            if (inheritedChild == null) {
+                                firstName = if (g == Gender.FEMALE) SimulationCatalog.firstNamesFemale.random() else SimulationCatalog.firstNamesMale.random()
+                                lastName = SimulationCatalog.lastNames.random()
+                            }
+                            country = SimulationCatalog.countries.random()
+                            avatar = AvatarConfig.random(Random.nextInt())
+                            traits = LifeTrait.entries.shuffled().take(2)
+                        },
+                        modifier = Modifier.testTag("randomize_character_button")
+                    ) {
+                        Icon(Icons.Filled.Casino, contentDescription = "Randomize Character")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            // Avatar Hero Card
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    AvatarView(
+                        avatar = avatar,
+                        ageYears = inheritedChild?.ageMonths?.div(12) ?: 20,
+                        happiness = 85,
+                        size = 84.dp,
+                        borderColor = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isNextGen) "Inheriting as ${inheritedChild?.name ?: firstName}" else "Custom Character",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "${avatar.hairStyle.label} · ${avatar.outfit.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { onCustomizeAvatar(avatar) { updated -> avatar = updated } },
+                            modifier = Modifier.testTag("open_avatar_studio_button")
+                        ) {
+                            Icon(Icons.Filled.Face, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Avatar Studio")
+                        }
+                    }
+                }
+            }
+
+            // Identity Inputs
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = firstName,
+                    onValueChange = { firstName = it },
+                    label = { Text("First Name") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("first_name_input")
+                )
+                OutlinedTextField(
+                    value = lastName,
+                    onValueChange = { lastName = it },
+                    label = { Text("Last Name") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("last_name_input")
+                )
+            }
+
+            Text("Gender", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Gender.entries.forEach { g ->
+                    FilterChip(
+                        selected = gender == g,
+                        onClick = { gender = g },
+                        label = { Text(g.label) }
+                    )
+                }
+            }
+
+            // Time Step Mode Selector (Configurable per life & per generation!)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Text(
+                        text = "Time Progression Mode",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Set the clock pace for this life. Locked once started, and changeable again on your next generation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TimeStepMode.entries.forEach { mode ->
+                        val selected = timeStepMode == mode
+                        Surface(
+                            onClick = { timeStepMode = mode },
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(12.dp),
+                            border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("timestep_${mode.name.lowercase()}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                RadioButton(selected = selected, onClick = { timeStepMode = mode })
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(mode.label, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        mode.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Country Picker
+            Text("Birth Country", style = MaterialTheme.typography.titleSmall)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SimulationCatalog.countries.forEach { c ->
+                    FilterChip(
+                        selected = country.code == c.code,
+                        onClick = { country = c },
+                        label = { Text("${c.name} (${c.currencySymbol})") }
+                    )
+                }
+            }
+
+            if (!isNextGen) {
+                Text("Family Background", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BackgroundTier.entries.forEach { tier ->
+                        FilterChip(
+                            selected = background == tier,
+                            onClick = { background = tier },
+                            label = { Text(tier.label) }
+                        )
+                    }
+                }
+            }
+
+            // Traits
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Starting Traits (Pick 2)", style = MaterialTheme.typography.titleSmall)
+                TextButton(
+                    onClick = { traits = LifeTrait.entries.shuffled().take(2) }
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Reroll")
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LifeTrait.entries.forEach { trait ->
+                    val selected = traits.contains(trait)
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            traits = if (selected && traits.size > 1) {
+                                traits - trait
+                            } else if (!selected) {
+                                (traits + trait).takeLast(2)
+                            } else traits
+                        },
+                        label = { Text(trait.label) }
+                    )
+                }
+            }
+            traits.forEach { t ->
+                Text(
+                    text = "${t.label}: ${t.summary}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Button(
+                onClick = {
+                    onStartLife(
+                        firstName.trim(),
+                        lastName.trim(),
+                        gender,
+                        country,
+                        background,
+                        timeStepMode,
+                        avatar,
+                        traits
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("start_life_button")
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isNextGen) "Begin Generation ${parentLegacy!!.generation + 1}" else "Start New Life",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}

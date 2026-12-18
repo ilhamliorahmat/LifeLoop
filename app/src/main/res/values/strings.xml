@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">LifeLoop</string>
+    <string name="app_full_title">LifeLoop : your life in your screen</string>
+    <string name="nav_life">Life</string>
+    <string name="nav_activities">Activities</string>
+    <string name="nav_career">Career</string>
+    <string name="nav_social">Social</string>
+    <string name="nav_legacy">Stats</string>
+    <string name="token_shop_coming_soon">Coming soon</string>
+</resources>

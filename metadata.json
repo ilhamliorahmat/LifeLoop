@@ -1,0 +1,6 @@
+{
+  "name": "LifeLoop",
+  "description": "LifeLoop : your life in your screen, a dark-mode life simulation RPG with custom avatars, multi-step aging, 5-year Time Machine, mini-games, and multi-generational legacies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
