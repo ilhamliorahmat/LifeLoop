@@ -241,9 +241,7 @@ fun StatProgressRow(
 fun MockupBottomContainer(
     life: LifeState,
     activeTab: MainTab,
-    isAssetsActive: Boolean,
     onTabSelected: (MainTab) -> Unit,
-    onAssetsSelected: () -> Unit,
     onAgeUp: () -> Unit,
     canAgeUp: Boolean,
     onClickStats: () -> Unit,
@@ -281,7 +279,7 @@ fun MockupBottomContainer(
                     MockupNavItem(
                         icon = Icons.Filled.Work,
                         label = "Occupation",
-                        selected = activeTab == MainTab.CAREER && !isAssetsActive,
+                        selected = activeTab == MainTab.CAREER,
                         onClick = { onTabSelected(MainTab.CAREER) },
                         modifier = Modifier
                             .weight(1f)
@@ -291,8 +289,8 @@ fun MockupBottomContainer(
                     MockupNavItem(
                         icon = Icons.Filled.AccountBalanceWallet,
                         label = "Assets",
-                        selected = activeTab == MainTab.CAREER && isAssetsActive,
-                        onClick = onAssetsSelected,
+                        selected = activeTab == MainTab.ASSETS,
+                        onClick = { onTabSelected(MainTab.ASSETS) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("mockup_tab_assets")
@@ -697,7 +695,7 @@ fun CheatMenuModalSheet(
 
             CheatToggleRow(
                 title = "Bypass All Events",
-                subtitle = "Skip all decision popups, random events, and feed logs while aging",
+                subtitle = "Skip decision popups, random illnesses, and tragedies while keeping the feed updating",
                 checked = wallet.bypassEventsEnabled,
                 onCheckedChange = onToggleBypassEvents,
                 testTag = "dev_bypass_events_switch"

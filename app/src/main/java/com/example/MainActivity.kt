@@ -44,9 +44,10 @@ enum class MainTab(
     val unselectedIcon: ImageVector
 ) {
     LIFE("Life", Icons.Filled.AutoStories, Icons.Outlined.AutoStories),
+    CAREER("Occupation", Icons.Filled.Work, Icons.Outlined.WorkOutline),
+    ASSETS("Assets", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
+    SOCIAL("Relations", Icons.Filled.Groups, Icons.Outlined.Groups),
     ACTIVITIES("Activities", Icons.Filled.Explore, Icons.Outlined.Explore),
-    CAREER("Career", Icons.Filled.Work, Icons.Outlined.WorkOutline),
-    SOCIAL("Social", Icons.Filled.Groups, Icons.Outlined.Groups),
     STATS("Stats", Icons.Filled.Insights, Icons.Outlined.Insights)
 }
 
@@ -108,7 +109,6 @@ private fun LifeLoopRoot(
     val navController = rememberNavController()
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(MainTab.LIFE) }
-    var careerInitialSection by remember { mutableIntStateOf(0) }
 
     var creatorParentLegacy by remember { mutableStateOf<LifeState?>(null) }
     var creatorInheritedChild by remember { mutableStateOf<RelationshipPerson?>(null) }
@@ -361,13 +361,15 @@ private fun LifeLoopRoot(
                                                 onEmigrate = { dest -> viewModel.emigrate(dest) },
                                                 onOpenTokenShop = { viewModel.openTokenShop() }
                                             )
-                                            MainTab.CAREER -> CareerFinanceScreen(
+                                            MainTab.CAREER -> OccupationScreen(
                                                 life = currentLife,
                                                 allCareersUnlocked = uiState.wallet.allCareersUnlocked,
-                                                initialSection = careerInitialSection,
                                                 onApplyJob = { role -> viewModel.applyForCareer(role) },
                                                 onQuitJob = { viewModel.quitJob() },
-                                                onEnrollUniversity = { major, grad -> viewModel.enrollUniversity(major, grad) },
+                                                onEnrollUniversity = { major, grad -> viewModel.enrollUniversity(major, grad) }
+                                            )
+                                            MainTab.ASSETS -> AssetsScreen(
+                                                life = currentLife,
                                                 onBuyAsset = { asset -> viewModel.buyAsset(asset) },
                                                 onSellAsset = { assetId -> viewModel.sellAsset(assetId) }
                                             )
@@ -407,26 +409,8 @@ private fun LifeLoopRoot(
                                 MockupBottomContainer(
                                     life = currentLife,
                                     activeTab = activeTab,
-                                    isAssetsActive = careerInitialSection == 1,
                                     onTabSelected = { tab ->
-                                        if (tab == MainTab.CAREER) {
-                                            if (activeTab == MainTab.CAREER && careerInitialSection == 0) {
-                                                activeTab = MainTab.LIFE
-                                            } else {
-                                                careerInitialSection = 0
-                                                activeTab = MainTab.CAREER
-                                            }
-                                        } else {
-                                            activeTab = if (activeTab == tab) MainTab.LIFE else tab
-                                        }
-                                    },
-                                    onAssetsSelected = {
-                                        if (activeTab == MainTab.CAREER && careerInitialSection == 1) {
-                                            activeTab = MainTab.LIFE
-                                        } else {
-                                            careerInitialSection = 1
-                                            activeTab = MainTab.CAREER
-                                        }
+                                        activeTab = if (activeTab == tab) MainTab.LIFE else tab
                                     },
                                     onAgeUp = { viewModel.ageUp() },
                                     canAgeUp = currentLife.isAlive && currentLife.pendingDecision == null,

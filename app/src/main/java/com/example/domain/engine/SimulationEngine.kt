@@ -562,7 +562,6 @@ object SimulationEngine {
             netWorth = netWorthNow
         )).takeLast(120)
 
-        val finalEntries = if (bypassEvents) emptyList() else newEntries
         val updatedState = state.copy(
             ageMonths = newAgeMonths,
             isAlive = isAlive,
@@ -582,12 +581,12 @@ object SimulationEngine {
             fame = fame,
             followers = followers,
             prisonMonthsRemaining = prisonMonths,
-            timeline = (finalEntries + state.timeline).take(150),
+            timeline = (newEntries + state.timeline).take(150),
             statHistory = updatedStatHistory,
             pendingDecision = if (isAlive && !bypassEvents) pendingDecision else null
         )
 
-        return SimulationResult(updatedState, if (bypassEvents) 0 else tokensEarned, if (bypassEvents) SoundCue.TAP else cue)
+        return SimulationResult(updatedState, tokensEarned, cue)
     }
 
     fun resolveDecision(state: LifeState, choiceId: String, seed: Int = Random.nextInt()): SimulationResult {

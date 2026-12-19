@@ -308,8 +308,8 @@ class LifeLoopEngineTest {
         val result = SimulationEngine.advanceStep(life, godMode = false, seed = 99, bypassEvents = true)
         assertEquals(23 * 12, result.state.ageMonths)
         assertNull(result.state.pendingDecision)
-        assertEquals(initialTimelineSize, result.state.timeline.size)
-        assertEquals(0, result.tokensEarned)
+        assertTrue("Expected monolithic feed to still record age-up progress", result.state.timeline.size > initialTimelineSize)
+        assertEquals(23 * 12, result.state.timeline.first().ageMonths)
         assertTrue(result.state.activeIllnesses.isEmpty())
     }
 

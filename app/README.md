@@ -2,17 +2,17 @@
 
 Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
 
-**Current Version:** `0.1.1.0 (Beta)`
+**Current Version:** `0.1.1.1 (Beta)`
 
 ## Features
 
 - **Localized Multi-Country Economy:** Play across 8 countries (Japan, United States, United Kingdom, Germany, France, Singapore, Brazil, Indonesia) using canonical FX, tax, healthcare, salary, and cost-of-living profiles.
 - **Emigration / Relocation:** Move abroad from age 18 when not in prison. Requires net worth of at least **3x destination annual COL**, charges a relocation fee (`0.5x destination annual COL` converted to your current currency), converts liquid cash and owned assets into the new currency, and requires resigning your current job.
 - **Monolithic Chronological Life Feed:** Compact oldest-to-newest event log grouped under a single header per age/step (`January` through `December` in Monthly mode), with automatic scroll to the latest update.
-- **Careers, Education & Grouped Assets:** Multiple career ladders, university and graduate programs, plus separated **Buy Assets** and **Owned** tabs. Duplicate owned assets roll up into sub-groups showing total count and value, with a detail dialog to inspect and sell individual units.
+- **Separate Occupation & Assets Sections:** Dedicated top-level **Occupation** (education, job, job market) and **Assets** (**Buy Assets** and **Owned** sub-tabs) screens. Duplicate owned assets roll up into sub-groups showing total count and value, with a detail dialog to inspect and sell individual units.
 - **Relationships & Generations:** Family, friends, partners, spouses, children, pets, and multi-generation inheritance with cross-currency normalization.
 - **Mini-Games & Time Machine:** Beach Treasure Dig, Gym Workout rep-timing game, and 5-year snapshot rewind.
-- **Dev Mode:** Hidden testing console with toggles for **Bypass All Events** (skips all decision popups, random events, and step feed logs while advancing state), **God Mode**, **Free Time Machine**, and **Unlock All Careers**.
+- **Dev Mode:** Hidden testing console with toggles for **Bypass All Events** (skips blocking decision popups, random illnesses, and tragedies while keeping the life feed updating), **God Mode**, **Free Time Machine**, and **Unlock All Careers**.
 
 ## Version Naming System
 
@@ -29,6 +29,7 @@ During active early development, builds use the **`0.1.x.x (Beta)`** track. The 
 
 ### Recent Milestones
 
+- **`0.1.1.1 (Beta)`:** Fixed Bypass All Events so the monolithic life feed keeps updating while skipping blocking popups and random drama; split **Occupation** and **Assets** into completely separate top-level screens.
 - **`0.1.1.0 (Beta)`:** Mockup UI revamp, monolithic auto-scrolling life feed with month names, canonical `CountryProfile` FX hydration fix, split/grouped asset management, Dev Mode rename with Bypass All Events, country emigration, and initial README.
 
 ## Architecture
