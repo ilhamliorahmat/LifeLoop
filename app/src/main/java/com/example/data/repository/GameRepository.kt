@@ -109,7 +109,7 @@ class GameRepository(
             ActiveLifeEntity(
                 slotId = 1,
                 lifeId = restored.lifeId,
-                stateJson = snapshot.stateJson,
+                stateJson = LifeJsonCodec.encodeLife(restored),
                 updatedAtMs = System.currentTimeMillis()
             )
         )

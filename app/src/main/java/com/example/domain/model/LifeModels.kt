@@ -248,9 +248,22 @@ data class LifeState(
     val netWorth: Double get() = money + totalAssetValue
     val minRewindAgeMonths: Int get() = maxOf(startedAtAgeMonths, ageMonths - 60)
 
-    fun formattedAge(): String = when (timeStepMode) {
-        TimeStepMode.ANNUM -> "Age $ageYears"
-        TimeStepMode.SEMESTER -> if (remainingMonths >= 6) "Age $ageYears (S2)" else "Age $ageYears (S1)"
-        TimeStepMode.MONTHLY -> if (remainingMonths == 0) "Age $ageYears" else "Age $ageYears, ${remainingMonths}m"
+    fun formattedAge(): String = formatAgeLabel(ageMonths, timeStepMode)
+
+    companion object {
+        private val MONTH_NAMES = listOf(
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        )
+
+        fun formatAgeLabel(ageMonths: Int, mode: TimeStepMode): String {
+            val years = ageMonths / 12
+            val monthIndex = (ageMonths % 12).coerceIn(0, 11)
+            return when (mode) {
+                TimeStepMode.ANNUM -> "Age $years"
+                TimeStepMode.SEMESTER -> if (monthIndex >= 6) "Age $years (S2)" else "Age $years (S1)"
+                TimeStepMode.MONTHLY -> "Age $years, ${MONTH_NAMES[monthIndex]}"
+            }
+        }
     }
 }

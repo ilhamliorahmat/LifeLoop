@@ -196,4 +196,88 @@ class LifeLoopEngineTest {
         assertTrue(cmp.contains("¥"))
         assertTrue(cmp.contains("$"))
     }
+
+    @Test
+    fun staleIndonesiaSaveRehydratesCountryFxAndFixesClinicAndConversions() {
+        val id = SimulationCatalog.countries.first { it.code == "ID" }
+        val life = SimulationEngine.createNewLife(
+            firstName = "Budi",
+            lastName = "Santoso",
+            gender = Gender.MALE,
+            country = id,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.WORKAHOLIC),
+            seed = 10
+        ).copy(money = 176_040_000_000_000.0)
+
+        // Simulate an older save loaded with CountryProfile defaults (fxPercent=100, salaryMult=1, colMult=1)
+        val staleJson = com.example.data.local.LifeJsonCodec.encodeLife(life)
+            .replace(Regex(""""fxPercent"\s*:\s*[-0-9.]+"""), """"fxPercent":100.0""")
+            .replace(Regex(""""salaryMult"\s*:\s*[-0-9.]+"""), """"salaryMult":1.0""")
+            .replace(Regex(""""colMult"\s*:\s*[-0-9.]+"""), """"colMult":1.0""")
+
+        val decoded = com.example.data.local.LifeJsonCodec.decodeLife(staleJson)
+        assertNotNull(decoded)
+        val restored = decoded!!
+        assertEquals(0.9, restored.country.fxPercent, 0.0001)
+        assertEquals(0.24, restored.country.salaryMult, 0.0001)
+        assertEquals(0.49, restored.country.colMult, 0.0001)
+
+        // 176.04T IDR at fxPercent=0.9% -> 1.584T JPY & ~9.78B USD (not 176.04T JPY / 1.09T USD)
+        val jpy = SimulationEngine.toJpy(restored.money, restored.country)
+        val usd = SimulationEngine.toUsd(restored.money, restored.country)
+        assertEquals(1_584_360_000_000.0, jpy, 1_000_000.0)
+        assertEquals(9_780_000_000.0, usd, 10_000_000.0)
+
+        // Clinic visit should use real ID rate (not ~21,000 from default fxPercent=100)
+        val clinicCost = SimulationEngine.localActivityCost(ActivityAction.DOCTOR_VISIT, restored.country)
+        assertTrue("Expected realistic IDR clinic cost > 1,000,000 but got $clinicCost", clinicCost > 1_000_000.0)
+    }
+
+    @Test
+    fun monthlyAgeLabelUsesFullMonthNames() {
+        assertEquals("Age 24, January", LifeState.formatAgeLabel(24 * 12 + 0, TimeStepMode.MONTHLY))
+        assertEquals("Age 24, June", LifeState.formatAgeLabel(24 * 12 + 5, TimeStepMode.MONTHLY))
+        assertEquals("Age 24, December", LifeState.formatAgeLabel(24 * 12 + 11, TimeStepMode.MONTHLY))
+        assertEquals("Age 24 (S1)", LifeState.formatAgeLabel(24 * 12 + 0, TimeStepMode.SEMESTER))
+        assertEquals("Age 24 (S2)", LifeState.formatAgeLabel(24 * 12 + 6, TimeStepMode.SEMESTER))
+        assertEquals("Age 24", LifeState.formatAgeLabel(24 * 12 + 3, TimeStepMode.ANNUM))
+    }
+
+    @Test
+    fun timelineGroupingOrdersChronologicallyAndMergesSameAgeEvents() {
+        // Engine stores newest-first
+        val timeline = listOf(
+            LifeEventEntry("e3", 24 * 12 + 2, "Age 24, 2m", EventCategory.CAREER, "Promotion", "Moved up."),
+            LifeEventEntry("e2", 24 * 12 + 2, "Age 24, 2m", EventCategory.HEALTH, "Flu", "Caught flu."),
+            LifeEventEntry("e1", 23 * 12 + 0, "Age 23", EventCategory.MILESTONE, "Graduated", "Finished college.")
+        )
+        val groups = com.example.ui.screens.buildChronologicalAgeGroups(timeline, TimeStepMode.MONTHLY)
+        assertEquals(2, groups.size)
+        assertEquals("Age 23, January", groups[0].headerLabel)
+        assertEquals(1, groups[0].events.size)
+        assertEquals("Age 24, March", groups[1].headerLabel)
+        assertEquals(2, groups[1].events.size)
+        assertEquals("Flu", groups[1].events[0].title)
+        assertEquals("Promotion", groups[1].events[1].title)
+    }
+
+    @Test
+    fun ownedAssetsGroupByTemplateAndPreserveIndividualUnits() {
+        val assets = listOf(
+            AssetItem("re_studio_a1", "Downtown Studio Loft", AssetCategory.REAL_ESTATE, 200_000.0, 0.045, 3200.0),
+            AssetItem("re_studio_b2", "Downtown Studio Loft", AssetCategory.REAL_ESTATE, 250_000.0, 0.045, 3200.0),
+            AssetItem("veh_used_c3", "Reliable Hatchback", AssetCategory.VEHICLE, 8_000.0, -0.08, 1200.0)
+        )
+        val groups = com.example.ui.screens.groupOwnedAssets(assets)
+        assertEquals(2, groups.size)
+        assertEquals("Downtown Studio Loft", groups[0].name)
+        assertEquals(2, groups[0].count)
+        assertEquals(450_000.0, groups[0].totalValue, 0.01)
+        assertEquals(250_000.0, groups[0].items[0].value, 0.01)
+        assertEquals(200_000.0, groups[0].items[1].value, 0.01)
+        assertEquals(1, groups[1].count)
+    }
 }
