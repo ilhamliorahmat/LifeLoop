@@ -1,5 +1,6 @@
 package com.example.domain.engine
 
+import com.example.domain.model.CountryProfile
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -60,7 +61,11 @@ object MiniGameEngine {
         )
     }
 
-    fun digTile(session: BeachDigSession, tileIndex: Int): Pair<BeachDigSession, BeachTileOutcome?> {
+    fun digTile(
+        session: BeachDigSession,
+        tileIndex: Int,
+        country: CountryProfile = SimulationCatalog.countries.first { it.code == "US" }
+    ): Pair<BeachDigSession, BeachTileOutcome?> {
         val target = session.tiles.getOrNull(tileIndex) ?: return session to null
         if (target.revealed) return session to null
 
@@ -68,17 +73,19 @@ object MiniGameEngine {
             if (it.index == tileIndex) it.copy(revealed = true) else it
         }
         val outcome = target.outcome
+        val localCash = if (outcome.cashReward > 0.0) SimulationEngine.localFxFromUsd(outcome.cashReward, country) else 0.0
+        val cashText = SimulationEngine.formatMoney(localCash, country.currencySymbol)
         val msg = when (outcome) {
             BeachTileOutcome.EMPTY_SAND -> "Just wet sand and driftwood."
-            BeachTileOutcome.SEA_SHELL -> "Found a collector shell (+$65)."
-            BeachTileOutcome.BURIED_COINS -> "Dug up a lost coin pouch (+$280)!"
-            BeachTileOutcome.GOLD_RING -> "Jackpot! Polished gold watch (+$1,250)!"
-            BeachTileOutcome.CHRONO_TOKEN -> "Discovered a gleaming Token (+1 Token, +$150)!"
+            BeachTileOutcome.SEA_SHELL -> "Found a collector shell (+$cashText)."
+            BeachTileOutcome.BURIED_COINS -> "Dug up a lost coin pouch (+$cashText)!"
+            BeachTileOutcome.GOLD_RING -> "Jackpot! Polished gold watch (+$cashText)!"
+            BeachTileOutcome.CHRONO_TOKEN -> "Discovered a gleaming Token (+1 Token, +$cashText)!"
             BeachTileOutcome.CRAB_PINCH -> "Ouch! A shore crab pinched you (-8 Health)."
         }
         return session.copy(
             tiles = updatedTiles,
-            totalCashFound = session.totalCashFound + outcome.cashReward,
+            totalCashFound = session.totalCashFound + localCash,
             totalTokensFound = session.totalTokensFound + outcome.tokenReward,
             lastMessage = msg
         ) to outcome

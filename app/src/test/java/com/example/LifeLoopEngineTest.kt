@@ -132,4 +132,68 @@ class LifeLoopEngineTest {
         assertEquals(life.fullName, decoded?.fullName)
         assertEquals(life.timeStepMode, decoded?.timeStepMode)
     }
+
+    @Test
+    fun currencyConversionMatchesFxPercentSalaryAndColMultipliers() {
+        val jp = SimulationCatalog.countries.first { it.code == "JP" }
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val id = SimulationCatalog.countries.first { it.code == "ID" }
+
+        assertEquals(162.0, SimulationEngine.localFxFromUsd(1.0, jp), 1.0)
+        assertEquals(18_000.0, SimulationEngine.localFxFromUsd(1.0, id), 100.0)
+        assertEquals(28_000.0, SimulationEngine.localSalaryFromUsd(28_000.0, us), 1.0)
+
+        // Entry-level Barista net income should exceed basic annual living cost in every country
+        val barista = SimulationCatalog.careerTemplates.first { it.id == "barista" }
+        SimulationCatalog.countries.forEach { country ->
+            val gross = SimulationEngine.localSalaryFromUsd(barista.salaryAnnual, country)
+            val net = gross * (1.0 - country.taxRate)
+            val col = SimulationEngine.annualCostOfLiving(country)
+            assertTrue("Net $net should cover COL $col in ${country.code}", net > col)
+        }
+    }
+
+    @Test
+    fun crossGenerationInheritanceNormalizesAcrossCurrencies() {
+        val id = SimulationCatalog.countries.first { it.code == "ID" }
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+
+        val parentInId = SimulationEngine.createNewLife(
+            firstName = "Budi",
+            lastName = "Wijaya",
+            gender = Gender.MALE,
+            country = id,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.WORKAHOLIC, LifeTrait.RESILIENT),
+            seed = 1
+        ).copy(money = 18_000_000.0) // 18M IDR == $1,000 USD
+
+        val childInUs = SimulationEngine.createNewLife(
+            firstName = "Maya",
+            lastName = "Wijaya",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY, LifeTrait.LUCKY),
+            generation = 2,
+            parentLegacy = parentInId,
+            seed = 2
+        )
+
+        // $1,000 after 22% US tax = $780 (not $18,000,000)
+        assertEquals(780.0, childInUs.money, 2.0)
+    }
+
+    @Test
+    fun formatMoneySupportsTrillionsAndQuickComparison() {
+        val id = SimulationCatalog.countries.first { it.code == "ID" }
+        assertEquals("Rp2.45T", SimulationEngine.formatMoney(2_450_000_000_000.0, id.currencySymbol))
+        val cmp = SimulationEngine.formatQuickComparison(18_000_000.0, id)
+        assertTrue(cmp.contains("¥"))
+        assertTrue(cmp.contains("$"))
+    }
 }

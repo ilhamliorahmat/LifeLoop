@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.engine.SimulationCatalog
+import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.*
 import com.example.ui.components.AvatarView
 import kotlin.random.Random
@@ -241,7 +242,7 @@ fun CharacterCreatorScreen(
                 }
             }
 
-            // Country Picker
+            // Country Picker + Quick FX & Economy Comparison
             Text("Birth Country", style = MaterialTheme.typography.titleSmall)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -256,14 +257,75 @@ fun CharacterCreatorScreen(
                 }
             }
 
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val sampleEntryPay = SimulationEngine.formatMoney(
+                    SimulationEngine.localSalaryFromUsd(28_000.0, country),
+                    country.currencySymbol
+                )
+                val sampleCol = SimulationEngine.formatMoney(
+                    SimulationEngine.annualCostOfLiving(country),
+                    country.currencySymbol
+                )
+                val usdInLocal = SimulationEngine.formatMoney(
+                    SimulationEngine.localFxFromUsd(1.0, country),
+                    country.currencySymbol
+                )
+                val jpyPerUnit = SimulationEngine.toJpy(1.0, country)
+                val jpyRateText = if (country.code == "JP") {
+                    "Anchor 100% (1 USD = ¥162)"
+                } else if (jpyPerUnit >= 1.0) {
+                    "1 ${country.currencySymbol} = ¥${jpyPerUnit.toInt()} · 1 USD = $usdInLocal"
+                } else {
+                    val unitsPerJpy = (100.0 / country.fxPercent).toInt()
+                    "¥1 = ${country.currencySymbol}$unitsPerJpy · 1 USD = $usdInLocal"
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    Text(
+                        text = "${country.name} Economy (${country.currencySymbol})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = jpyRateText,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "Pay ${country.salaryMult}x · Living ${country.colMult}x · Tax ${(country.taxRate * 100).toInt()}% · Health ${country.healthcareRating}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Entry Job ~$sampleEntryPay/yr · Living ~$sampleCol/yr",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+
             if (!isNextGen) {
                 Text("Family Background", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     BackgroundTier.entries.forEach { tier ->
+                        val localStart = SimulationEngine.formatMoney(
+                            SimulationEngine.localFxFromUsd(tier.startingCash, country),
+                            country.currencySymbol
+                        )
                         FilterChip(
                             selected = background == tier,
                             onClick = { background = tier },
-                            label = { Text(tier.label) }
+                            label = { Text("${tier.label} ($localStart)") }
                         )
                     }
                 }

@@ -395,6 +395,7 @@ fun CheatKeyDialog(
 @Composable
 fun CheatMenuModalSheet(
     wallet: WalletState,
+    country: CountryProfile,
     onDismiss: () -> Unit,
     onAddMoney: (Double) -> Unit,
     onAddTokens: (Int) -> Unit,
@@ -424,11 +425,15 @@ fun CheatMenuModalSheet(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                val cheatCashText = SimulationEngine.formatMoney(
+                    SimulationEngine.localFxFromUsd(100_000.0, country),
+                    country.currencySymbol
+                )
                 Button(
                     onClick = { onAddMoney(100_000.0) },
                     modifier = Modifier.weight(1f).testTag("cheat_add_money")
                 ) {
-                    Text("+100K Cash")
+                    Text("+$cheatCashText")
                 }
                 Button(
                     onClick = { onAddTokens(25) },

@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.LifeState
 import com.example.domain.model.RelationRole
 import com.example.domain.model.RelationshipPerson
@@ -138,7 +139,13 @@ fun RelationshipsScreen(
                             selectedPerson = null
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Give Gift ($250)") }
+                    ) {
+                        val giftLabel = SimulationEngine.formatMoney(
+                            SimulationEngine.localCostFromUsd(250.0, life.country),
+                            life.country.currencySymbol
+                        )
+                        Text("Give Gift ($giftLabel)")
+                    }
 
                     if (person.role == RelationRole.PARTNER) {
                         Button(

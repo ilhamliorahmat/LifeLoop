@@ -108,6 +108,7 @@ fun CareerFinanceScreen(
                     }
                     items(SimulationCatalog.careerTemplates.filter { it.tier <= 2 || allCareersUnlocked }) { role ->
                         val qualified = allCareersUnlocked || (life.education.rank >= role.minEducation.rank && life.stats.smarts >= role.minSmarts && life.stats.charisma >= role.minCharisma)
+                        val localizedSalary = SimulationEngine.localSalaryFromUsd(role.salaryAnnual, life.country)
                         Surface(
                             onClick = { onApplyJob(role) },
                             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -128,7 +129,7 @@ fun CareerFinanceScreen(
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        SimulationEngine.formatMoney(role.salaryAnnual, life.country.currencySymbol),
+                                        SimulationEngine.formatMoney(localizedSalary, life.country.currencySymbol),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -161,6 +162,11 @@ fun CareerFinanceScreen(
                                 SimulationEngine.formatMoney(life.netWorth, life.country.currencySymbol),
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                SimulationEngine.formatQuickComparison(life.netWorth, life.country),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
                             )
                             Text(
                                 "Liquid Cash: ${SimulationEngine.formatMoney(life.money, life.country.currencySymbol)} · Portfolio: ${SimulationEngine.formatMoney(life.totalAssetValue, life.country.currencySymbol)}",
@@ -200,7 +206,8 @@ fun CareerFinanceScreen(
 
                 item { Text("Marketplace", style = MaterialTheme.typography.titleMedium) }
                 items(SimulationCatalog.marketAssets) { item ->
-                    val canAfford = life.isAlive && life.money >= item.value
+                    val localizedPrice = SimulationEngine.localAssetValue(item, life.country)
+                    val canAfford = life.isAlive && life.money >= localizedPrice
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         shape = RoundedCornerShape(14.dp),
@@ -222,7 +229,7 @@ fun CareerFinanceScreen(
                                 onClick = { onBuyAsset(item) },
                                 enabled = canAfford
                             ) {
-                                Text(SimulationEngine.formatMoney(item.value, life.country.currencySymbol))
+                                Text(SimulationEngine.formatMoney(localizedPrice, life.country.currencySymbol))
                             }
                         }
                     }

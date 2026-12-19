@@ -81,7 +81,10 @@ data class CountryProfile(
     val currencySymbol: String,
     val taxRate: Double,
     val costOfLivingAnnual: Double,
-    val healthcareRating: Int
+    val healthcareRating: Int,
+    val fxPercent: Double = 100.0,
+    val salaryMult: Double = 1.0,
+    val colMult: Double = 1.0
 )
 
 @JsonClass(generateAdapter = true)

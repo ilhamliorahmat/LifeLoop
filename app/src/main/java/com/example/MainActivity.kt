@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.domain.engine.SimulationCatalog
 import com.example.domain.engine.SoundCue
 import com.example.domain.model.AvatarConfig
 import com.example.domain.model.LifeState
@@ -212,6 +213,7 @@ private fun LifeLoopRoot(
             BeachMiniGameScreen(
                 session = uiState.beachSession,
                 wallet = uiState.wallet,
+                country = uiState.life?.country ?: SimulationCatalog.countries.first(),
                 onStartSession = { viewModel.startBeachSession() },
                 onDigTile = { idx -> viewModel.digBeachTile(idx) },
                 onRefillWithToken = { viewModel.refillShovelWithToken() },
@@ -403,6 +405,7 @@ private fun LifeLoopRoot(
                 if (uiState.showCheatMenuSheet) {
                     CheatMenuModalSheet(
                         wallet = uiState.wallet,
+                        country = currentLife.country,
                         onDismiss = { viewModel.closeCheatMenu() },
                         onAddMoney = { amount -> viewModel.cheatAddMoney(amount) },
                         onAddTokens = { amount -> viewModel.cheatAddTokens(amount) },

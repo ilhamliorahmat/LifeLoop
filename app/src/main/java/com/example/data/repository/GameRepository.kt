@@ -78,6 +78,7 @@ class GameRepository(
                 fullName = state.fullName,
                 generation = state.generation,
                 countryName = state.country.name,
+                currencySymbol = state.country.currencySymbol,
                 ageYears = state.ageYears,
                 timeStepMode = state.timeStepMode,
                 topCareer = state.highestCareerTitle,

@@ -1,6 +1,7 @@
 package com.example.domain.engine
 
 import com.example.domain.model.*
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -23,6 +24,65 @@ enum class SoundCue {
 }
 
 object SimulationEngine {
+    const val JPY_PER_USD = 162.0
+    private const val US_SALARY_MULT = 1.72
+    private const val US_COL_MULT = 1.39
+
+    fun toJpy(localAmount: Double, country: CountryProfile): Double =
+        localAmount * (country.fxPercent / 100.0)
+
+    fun fromJpy(jpyAmount: Double, country: CountryProfile): Double =
+        jpyAmount * (100.0 / country.fxPercent.coerceAtLeast(0.01))
+
+    fun toUsd(localAmount: Double, country: CountryProfile): Double =
+        toJpy(localAmount, country) / JPY_PER_USD
+
+    fun convertCurrency(amount: Double, from: CountryProfile, to: CountryProfile): Double =
+        fromJpy(toJpy(amount, from), to)
+
+    private fun roundForCurrency(raw: Double, country: CountryProfile): Double {
+        if (raw == 0.0) return 0.0
+        val sign = if (raw < 0) -1.0 else 1.0
+        val absVal = kotlin.math.abs(raw)
+        val rounded = when {
+            country.fxPercent < 10.0 && absVal >= 10_000.0 -> ((absVal / 100.0).roundToInt() * 100.0)
+            country.fxPercent <= 200.0 && absVal >= 1_000.0 -> ((absVal / 10.0).roundToInt() * 10.0)
+            else -> absVal.roundToInt().toDouble()
+        }
+        return sign * rounded
+    }
+
+    fun localFxFromUsd(usdAmount: Double, country: CountryProfile): Double =
+        roundForCurrency(fromJpy(usdAmount * JPY_PER_USD, country), country)
+
+    fun localSalaryFromUsd(usdSalary: Double, country: CountryProfile): Double =
+        roundForCurrency(fromJpy(usdSalary * (JPY_PER_USD / US_SALARY_MULT) * country.salaryMult, country), country)
+
+    fun localCostFromUsd(usdCost: Double, country: CountryProfile): Double =
+        roundForCurrency(fromJpy(usdCost * (JPY_PER_USD / US_COL_MULT) * country.colMult, country), country)
+
+    fun annualCostOfLiving(country: CountryProfile): Double =
+        fromJpy(1_000_000.0 * country.colMult, country)
+
+    fun localAssetValue(template: AssetItem, country: CountryProfile): Double =
+        if (template.category == AssetCategory.REAL_ESTATE) localCostFromUsd(template.value, country)
+        else localFxFromUsd(template.value, country)
+
+    fun localAssetUpkeep(template: AssetItem, country: CountryProfile): Double =
+        localCostFromUsd(template.annualUpkeep, country)
+
+    fun localActivityCost(action: ActivityAction, country: CountryProfile): Double =
+        if (action.costMoney <= 0.0) 0.0 else localCostFromUsd(action.costMoney, country)
+
+    fun formatQuickComparison(localAmount: Double, country: CountryProfile): String {
+        val jpyText = formatMoney(toJpy(localAmount, country), "¥")
+        val usdText = formatMoney(toUsd(localAmount, country), "$")
+        return when (country.code) {
+            "JP" -> "Eq: $usdText USD"
+            "US" -> "Eq: $jpyText JPY"
+            else -> "Eq: $jpyText · $usdText"
+        }
+    }
 
     fun createNewLife(
         firstName: String,
@@ -49,12 +109,23 @@ object SimulationEngine {
         val baseCharisma = (45 + r.nextInt(30)) + if (traits.contains(LifeTrait.CHARMING)) 16 else 0
         val baseKarma = if (traits.contains(LifeTrait.REBEL)) 35 else 60
 
+        val baseStartingCash = localFxFromUsd(background.startingCash, country)
         val inheritedCash = if (parentLegacy != null) {
-            (parentLegacy.money * (1.0 - country.taxRate)).coerceAtLeast(background.startingCash)
+            val normalizedAfterTax = convertCurrency(
+                amount = parentLegacy.money * (1.0 - country.taxRate),
+                from = parentLegacy.country,
+                to = country
+            )
+            roundForCurrency(normalizedAfterTax, country).coerceAtLeast(baseStartingCash)
         } else {
-            background.startingCash
+            baseStartingCash
         }
-        val inheritedAssets = parentLegacy?.assets ?: emptyList()
+        val inheritedAssets = parentLegacy?.assets?.map { asset ->
+            asset.copy(
+                value = roundForCurrency(convertCurrency(asset.value, parentLegacy.country, country), country).coerceAtLeast(1.0),
+                annualUpkeep = roundForCurrency(convertCurrency(asset.annualUpkeep, parentLegacy.country, country), country)
+            )
+        } ?: emptyList()
 
         val family = mutableListOf<RelationshipPerson>()
         if (inheritedChild == null) {
@@ -268,7 +339,8 @@ object SimulationEngine {
             if (crossedBirthday && updatedPerf >= 80 && monthsNow >= 24) {
                 val promo = SimulationCatalog.nextPromotion(career)
                 if (promo != null && stats.smarts >= promo.minSmarts - 10) {
-                    career = promo.copy(performance = 72, monthsInRole = 0)
+                    val localizedPromoSalary = localSalaryFromUsd(promo.salaryAnnual, state.country)
+                    career = promo.copy(salaryAnnual = localizedPromoSalary, performance = 72, monthsInRole = 0)
                     highestCareer = promo.title
                     tokensEarned += 1
                     cue = SoundCue.MILESTONE
@@ -280,7 +352,7 @@ object SimulationEngine {
                             category = EventCategory.CAREER,
                             title = "Promoted to ${promo.title}!",
                             description = "Your performance earned a major step up in ${promo.field}.",
-                            deltaSummary = "+${formatMoney(promo.salaryAnnual, state.country.currencySymbol)}/yr, +1 Token"
+                            deltaSummary = "+${formatMoney(localizedPromoSalary, state.country.currencySymbol)}/yr, +1 Token"
                         )
                     )
                 } else {
@@ -303,11 +375,12 @@ object SimulationEngine {
 
         // Living expenses once adult (18+) and not in prison
         if (newYears >= 18 && prisonMonths == 0) {
-            val col = state.country.costOfLivingAnnual * fractionOfYear * (if (state.assets.any { it.category == AssetCategory.REAL_ESTATE }) 0.55 else 1.0)
+            val col = annualCostOfLiving(state.country) * fractionOfYear * (if (state.assets.any { it.category == AssetCategory.REAL_ESTATE }) 0.55 else 1.0)
             money -= col
         }
 
         // 4. Assets & Investments compounding
+        val minAssetValue = localFxFromUsd(100.0, state.country).coerceAtLeast(1.0)
         val updatedAssets = state.assets.map { asset ->
             val drift = when (asset.category) {
                 AssetCategory.INVESTMENT -> {
@@ -324,13 +397,13 @@ object SimulationEngine {
                 AssetCategory.COLLECTIBLE -> 0.03 * fractionOfYear
             }
             money -= asset.annualUpkeep * fractionOfYear
-            val newVal = (asset.value * (1.0 + drift)).coerceAtLeast(100.0)
+            val newVal = (asset.value * (1.0 + drift)).coerceAtLeast(minAssetValue)
             asset.copy(value = newVal)
         }
 
         // Fame passive royalties
         if (fame > 15 && prisonMonths == 0) {
-            val royalty = fame * 120.0 * fractionOfYear
+            val royalty = localSalaryFromUsd(fame * 120.0, state.country) * fractionOfYear
             money += royalty
             followers += (fame * 240L * stepMonths) / 12L
         }
@@ -398,7 +471,7 @@ object SimulationEngine {
 
         // 7. Dynamic Branching Event Decision
         val pendingDecision = if (state.pendingDecision == null && prisonMonths == 0 && r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f))) {
-            generateDecision(newYears, career, state.relationships, r)
+            generateDecision(newYears, career, state.country, r)
         } else {
             state.pendingDecision
         }
@@ -425,8 +498,8 @@ object SimulationEngine {
             }
         }
         if (newYears >= 18 && oldYears < 18) unlockAchievement("adulthood", 1, "Coming of Age")
-        if (netWorthNow >= 100_000.0) unlockAchievement("six_figures", 2, "Six-Figure Club")
-        if (netWorthNow >= 1_000_000.0) unlockAchievement("millionaire", 3, "Self-Made Millionaire")
+        if (netWorthNow >= localFxFromUsd(100_000.0, state.country)) unlockAchievement("six_figures", 2, "Six-Figure Club")
+        if (netWorthNow >= localFxFromUsd(1_000_000.0, state.country)) unlockAchievement("millionaire", 3, "Self-Made Millionaire")
         if (fame >= 60) unlockAchievement("celebrity", 2, "Household Name")
         if (newYears >= 80) unlockAchievement("octogenarian", 2, "Golden Octogenarian")
 
@@ -528,16 +601,18 @@ object SimulationEngine {
         val outcomeText: String
         val deltaText: String
 
+        val sym = state.country.currencySymbol
         when {
             decision.id == "school_contest" && choiceId == "enter" -> {
                 val score = stats.smarts + skills.coding + r.nextInt(30)
                 if (score >= 95) {
-                    money += 1500.0
+                    val prize = localCostFromUsd(1500.0, state.country)
+                    money += prize
                     stats = stats.copy(smarts = stats.smarts + 6, happiness = stats.happiness + 10)
                     tokens += 1
                     cue = SoundCue.MILESTONE
                     outcomeText = "You won first place in the regional logic & coding challenge!"
-                    deltaText = "+$1,500, +6 Smarts, +1 Token"
+                    deltaText = "+${formatMoney(prize, sym)}, +6 Smarts, +1 Token"
                 } else {
                     stats = stats.copy(smarts = stats.smarts + 3, happiness = stats.happiness + 2)
                     outcomeText = "You finished in the top ten and sharpened your problem solving."
@@ -554,42 +629,47 @@ object SimulationEngine {
             decision.id == "work_dilemma" && choiceId == "profit" -> {
                 val caught = r.nextFloat() < 0.35f
                 if (caught) {
-                    money = max(0.0, money - 2500.0)
+                    val fine = localSalaryFromUsd(2500.0, state.country)
+                    money = max(0.0, money - fine)
                     stats = stats.copy(karma = karma - 15, happiness = stats.happiness - 12)
                     cue = SoundCue.WARNING
                     outcomeText = "Auditors flagged the shortcut and fined you!"
-                    deltaText = "-$2,500, -15 Karma"
+                    deltaText = "-${formatMoney(fine, sym)}, -15 Karma"
                 } else {
-                    money += 6500.0
+                    val bonus = localSalaryFromUsd(6500.0, state.country)
+                    money += bonus
                     stats = stats.copy(karma = karma - 8, happiness = stats.happiness + 6)
                     skills = skills.copy(finance = skills.finance + 5)
                     cue = SoundCue.MILESTONE
                     outcomeText = "Your aggressive play paid off quietly with a fat bonus."
-                    deltaText = "+$6,500, +5 Finance"
+                    deltaText = "+${formatMoney(bonus, sym)}, +5 Finance"
                 }
             }
             decision.id == "stranger_wallet" && choiceId == "return" -> {
+                val reward = localCostFromUsd(250.0, state.country)
                 stats = stats.copy(karma = karma + 15, happiness = stats.happiness + 8)
-                money += 250.0
+                money += reward
                 cue = SoundCue.MILESTONE
                 outcomeText = "The grateful owner insisted on giving you a reward."
-                deltaText = "+$250, +15 Karma"
+                deltaText = "+${formatMoney(reward, sym)}, +15 Karma"
             }
             decision.id == "stranger_wallet" && choiceId == "keep" -> {
-                money += 900.0
+                val cash = localCostFromUsd(900.0, state.country)
+                money += cash
                 stats = stats.copy(karma = karma - 12)
                 outcomeText = "You pocketed the cash, though guilt lingers."
-                deltaText = "+$900, -12 Karma"
+                deltaText = "+${formatMoney(cash, sym)}, -12 Karma"
             }
             decision.id == "viral_collab" && choiceId == "accept" -> {
                 val charmScore = stats.charisma + skills.persuasion + r.nextInt(35)
                 if (charmScore >= 90) {
+                    val payout = localSalaryFromUsd(4200.0, state.country)
                     fame = (fame + 14).coerceAtMost(100)
-                    money += 4200.0
+                    money += payout
                     stats = stats.copy(happiness = stats.happiness + 12, charisma = stats.charisma + 4)
                     cue = SoundCue.MILESTONE
                     outcomeText = "The collaboration trended across feeds for days!"
-                    deltaText = "+$4,200, +14 Fame"
+                    deltaText = "+${formatMoney(payout, sym)}, +14 Fame"
                 } else {
                     fame = (fame + 4).coerceAtMost(100)
                     stats = stats.copy(happiness = stats.happiness + 3)
@@ -634,15 +714,16 @@ object SimulationEngine {
         seed: Int = Random.nextInt()
     ): SimulationResult {
         if (!state.isAlive) return SimulationResult(state, 0, SoundCue.WARNING)
-        if (state.money < action.costMoney) {
-            val brokeEntry = milestone(state.ageMonths, state.formattedAge(), "Insufficient Funds", "You need ${formatMoney(action.costMoney, state.country.currencySymbol)} for ${action.title}.")
+        val actionCost = localActivityCost(action, state.country)
+        if (state.money < actionCost) {
+            val brokeEntry = milestone(state.ageMonths, state.formattedAge(), "Insufficient Funds", "You need ${formatMoney(actionCost, state.country.currencySymbol)} for ${action.title}.")
             return SimulationResult(state.copy(timeline = (listOf(brokeEntry) + state.timeline).take(150)), 0, SoundCue.WARNING)
         }
 
         val r = Random(seed)
         var stats = state.stats
         var skills = state.skills
-        var money = state.money - action.costMoney
+        var money = state.money - actionCost
         var illnesses = state.activeIllnesses
         var fame = state.fame
         var followers = state.followers
@@ -683,7 +764,7 @@ object SimulationEngine {
                     cue = SoundCue.MILESTONE
                     title = "Treated $cured"
                     desc = "Medication and rest cleared your symptoms."
-                    delta = "+14 Health, -${formatMoney(action.costMoney, state.country.currencySymbol)}"
+                    delta = "+14 Health, -${formatMoney(actionCost, state.country.currencySymbol)}"
                 } else {
                     stats = stats.copy(health = stats.health + 4)
                     title = "Routine Physical"
@@ -704,13 +785,14 @@ object SimulationEngine {
                 val viralRoll = stats.charisma + skills.arts + r.nextInt(40)
                 if (viralRoll >= 95) {
                     val gain = 8500L + r.nextInt(15000)
+                    val viralPayout = localSalaryFromUsd(750.0, state.country)
                     followers += gain
                     fame = (fame + 9).coerceAtMost(100)
-                    money += 750.0
+                    money += viralPayout
                     cue = SoundCue.MILESTONE
                     title = "Clip Went Viral!"
                     desc = "Your post surged across the feed."
-                    delta = "+$gain followers, +9 Fame, +$750"
+                    delta = "+$gain followers, +9 Fame, +${formatMoney(viralPayout, state.country.currencySymbol)}"
                 } else {
                     val gain = 180L + r.nextInt(450)
                     followers += gain
@@ -726,26 +808,27 @@ object SimulationEngine {
                 val roll = r.nextFloat()
                 when {
                     roll < luckyEdge -> {
-                        val jackpot = 50000.0
+                        val jackpot = localFxFromUsd(50000.0, state.country)
                         money += jackpot
                         stats = stats.copy(happiness = stats.happiness + 25)
                         tokens += 1
                         cue = SoundCue.MILESTONE
                         title = "Lottery Jackpot!"
                         desc = "Every single number lined up!"
-                        delta = "+$50,000, +1 Token"
+                        delta = "+${formatMoney(jackpot, state.country.currencySymbol)}, +1 Token"
                     }
                     roll < 0.22f -> {
-                        money += 120.0
+                        val win = localFxFromUsd(120.0, state.country)
+                        money += win
                         title = "Small Scratch Win"
                         desc = "Matched two bonus numbers."
-                        delta = "+$120"
+                        delta = "+${formatMoney(win, state.country.currencySymbol)}"
                     }
                     else -> {
                         stats = stats.copy(happiness = stats.happiness - 1)
                         title = "Blank Ticket"
                         desc = "Better luck next draw."
-                        delta = "-$20"
+                        delta = "-${formatMoney(actionCost, state.country.currencySymbol)}"
                     }
                 }
             }
@@ -753,7 +836,7 @@ object SimulationEngine {
                 cat = EventCategory.CRIME
                 val successChance = 0.50f + (skills.streetSmarts / 250f) + if (state.traits.contains(LifeTrait.REBEL)) 0.12f else 0f
                 if (r.nextFloat() < successChance) {
-                    val loot = 350.0 + r.nextInt(650)
+                    val loot = localCostFromUsd(350.0 + r.nextInt(650), state.country)
                     money += loot
                     skills = skills.copy(streetSmarts = skills.streetSmarts + 4)
                     stats = stats.copy(karma = stats.karma - 10)
@@ -775,7 +858,7 @@ object SimulationEngine {
                 cat = EventCategory.CRIME
                 val successChance = 0.25f + (skills.streetSmarts / 200f) + (stats.smarts / 300f)
                 if (r.nextFloat() < successChance) {
-                    val loot = 45000.0 + r.nextInt(35000)
+                    val loot = localFxFromUsd(45000.0 + r.nextInt(35000), state.country)
                     money += loot
                     skills = skills.copy(streetSmarts = skills.streetSmarts + 8)
                     stats = stats.copy(karma = stats.karma - 25, happiness = stats.happiness + 12)
@@ -859,15 +942,16 @@ object SimulationEngine {
                 "Arts & Media" -> OutfitStyle.HOODIE
                 else -> OutfitStyle.CASUAL_TEE
             }
+            val localizedSalary = localSalaryFromUsd(template.salaryAnnual, state.country)
             val entry = milestone(
                 state.ageMonths,
                 state.formattedAge(),
                 "Hired: ${template.title}",
-                "You landed a role in ${template.field} paying ${formatMoney(template.salaryAnnual, state.country.currencySymbol)}/yr."
+                "You landed a role in ${template.field} paying ${formatMoney(localizedSalary, state.country.currencySymbol)}/yr."
             )
             SimulationResult(
                 state = state.copy(
-                    currentCareer = template.copy(performance = 70, monthsInRole = 0),
+                    currentCareer = template.copy(salaryAnnual = localizedSalary, performance = 70, monthsInRole = 0),
                     highestCareerTitle = if (state.highestCareerTitle == "Unemployed") template.title else state.highestCareerTitle,
                     avatar = state.avatar.copy(outfit = outfit),
                     timeline = (listOf(entry) + state.timeline).take(150)
@@ -885,7 +969,7 @@ object SimulationEngine {
     }
 
     fun enrollUniversity(state: LifeState, major: String, gradSchool: Boolean = false): SimulationResult {
-        val cost = if (gradSchool) 18000.0 else 12000.0
+        val cost = localCostFromUsd(if (gradSchool) 18000.0 else 12000.0, state.country)
         val scholarship = state.stats.smarts >= 80
         val actualCost = if (scholarship) 0.0 else cost
         if (state.money < actualCost) {
@@ -929,8 +1013,9 @@ object SimulationEngine {
                 msg = "Spent quality time with ${person.name} (+10 closeness)."
             }
             "gift" -> {
-                if (money < 250.0) return SimulationResult(state, soundCue = SoundCue.WARNING)
-                money -= 250.0
+                val giftCost = localCostFromUsd(250.0, state.country)
+                if (money < giftCost) return SimulationResult(state, soundCue = SoundCue.WARNING)
+                money -= giftCost
                 relationships = relationships.map { if (it.id == personId) it.copy(closeness = (it.closeness + 16).coerceAtMost(100)) else it }
                 stats = stats.copy(happiness = stats.happiness + 5, karma = stats.karma + 3)
                 cue = SoundCue.MILESTONE
@@ -1032,15 +1117,21 @@ object SimulationEngine {
     }
 
     fun buyAsset(state: LifeState, template: AssetItem): SimulationResult {
-        if (state.money < template.value) {
-            val entry = milestone(state.ageMonths, state.formattedAge(), "Cannot Afford ${template.name}", "Requires ${formatMoney(template.value, state.country.currencySymbol)}.")
+        val assetPrice = localAssetValue(template, state.country)
+        val assetUpkeep = localAssetUpkeep(template, state.country)
+        if (state.money < assetPrice) {
+            val entry = milestone(state.ageMonths, state.formattedAge(), "Cannot Afford ${template.name}", "Requires ${formatMoney(assetPrice, state.country.currencySymbol)}.")
             return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
         }
-        val bought = template.copy(id = "${template.id}_${UUID.randomUUID().toString().take(6)}")
-        val entry = milestone(state.ageMonths, state.formattedAge(), "Acquired ${template.name}", "Added to your asset portfolio.")
+        val bought = template.copy(
+            id = "${template.id}_${UUID.randomUUID().toString().take(6)}",
+            value = assetPrice,
+            annualUpkeep = assetUpkeep
+        )
+        val entry = milestone(state.ageMonths, state.formattedAge(), "Acquired ${template.name}", "Added to your asset portfolio (${formatMoney(assetPrice, state.country.currencySymbol)}).")
         return SimulationResult(
             state = state.copy(
-                money = state.money - template.value,
+                money = state.money - assetPrice,
                 assets = state.assets + bought,
                 stats = state.stats.copy(happiness = state.stats.happiness + 7).clamped(),
                 timeline = (listOf(entry) + state.timeline).take(150)
@@ -1065,9 +1156,11 @@ object SimulationEngine {
     private fun generateDecision(
         years: Int,
         career: CareerInfo?,
-        relationships: List<RelationshipPerson>,
+        country: CountryProfile,
         r: Random
     ): PendingDecision {
+        val bonusText = formatMoney(localSalaryFromUsd(6500.0, country), country.currencySymbol)
+        val walletText = formatMoney(localCostFromUsd(900.0, country), country.currencySymbol)
         return when {
             years in 7..17 -> PendingDecision(
                 id = "school_contest",
@@ -1086,7 +1179,7 @@ object SimulationEngine {
                 prompt = "A colleague suggests booking next quarter's contract early to inflate bonuses.",
                 choices = listOf(
                     DecisionChoice("whistleblow", "Report to Compliance", "Protects Karma & Discipline", "High Karma"),
-                    DecisionChoice("profit", "Take the Aggressive Bonus", "Chance at +$6,500 or audit fine", "High Risk")
+                    DecisionChoice("profit", "Take the Aggressive Bonus", "Chance at +$bonusText or audit fine", "High Risk")
                 )
             )
             years >= 18 && r.nextFloat() < 0.5f -> PendingDecision(
@@ -1106,7 +1199,7 @@ object SimulationEngine {
                 prompt = "Outside a coffee shop, you spot a thick wallet resting by a bench.",
                 choices = listOf(
                     DecisionChoice("return", "Track Down the Owner", "+Karma and possible reward", "Good"),
-                    DecisionChoice("keep", "Pocket the Cash", "+$900, -Karma", "Shady")
+                    DecisionChoice("keep", "Pocket the Cash", "+$walletText, -Karma", "Shady")
                 )
             )
         }
@@ -1126,10 +1219,11 @@ object SimulationEngine {
         val absVal = kotlin.math.abs(amount)
         val sign = if (amount < 0) "-" else ""
         return when {
-            absVal >= 1_000_000_000 -> "$sign$symbol${"%.2f".format(absVal / 1_000_000_000)}B"
-            absVal >= 1_000_000 -> "$sign$symbol${"%.2f".format(absVal / 1_000_000)}M"
-            absVal >= 10_000 -> "$sign$symbol${"%.1f".format(absVal / 1_000)}K"
-            else -> "$sign$symbol${"%,d".format(absVal.roundToInt())}"
+            absVal >= 1_000_000_000_000.0 -> "$sign$symbol${String.format(Locale.US, "%.2f", absVal / 1_000_000_000_000.0)}T"
+            absVal >= 1_000_000_000.0 -> "$sign$symbol${String.format(Locale.US, "%.2f", absVal / 1_000_000_000.0)}B"
+            absVal >= 1_000_000.0 -> "$sign$symbol${String.format(Locale.US, "%.2f", absVal / 1_000_000.0)}M"
+            absVal >= 10_000.0 -> "$sign$symbol${String.format(Locale.US, "%.1f", absVal / 1_000.0)}K"
+            else -> "$sign$symbol${String.format(Locale.US, "%,d", absVal.roundToInt())}"
         }
     }
 }

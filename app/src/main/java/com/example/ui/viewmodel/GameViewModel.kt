@@ -284,7 +284,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _toastMessage.value = "Shovel worn out. Wait for cooldown or refill with 1 Token."
             return
         }
-        val (updatedSession, outcome) = MiniGameEngine.digTile(session, index)
+        val (updatedSession, outcome) = MiniGameEngine.digTile(session, index, life.country)
         if (outcome == null) return
         _beachSession.value = updatedSession
 
@@ -299,7 +299,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 health = life.stats.health + outcome.healthDelta,
                 happiness = life.stats.happiness + outcome.happinessDelta
             ).clamped()
-            val newMoney = life.money + outcome.cashReward
+            val localReward = if (outcome.cashReward > 0.0) SimulationEngine.localFxFromUsd(outcome.cashReward, life.country) else 0.0
+            val newMoney = life.money + localReward
             val entry = if (outcome != BeachTileOutcome.EMPTY_SAND) {
                 LifeEventEntry(
                     id = java.util.UUID.randomUUID().toString(),
@@ -355,9 +356,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 description = "Pushed through a structured training set.",
                 deltaSummary = "+$totalHealthGain Health, +$totalStrengthGain Strength, +$totalLooksGain Looks"
             )
+            val gymCost = SimulationEngine.localActivityCost(ActivityAction.WORKOUT_MINIGAME, life.country)
             repo.saveLifeState(
                 life.copy(
-                    money = (life.money - 25.0).coerceAtLeast(0.0),
+                    money = (life.money - gymCost).coerceAtLeast(0.0),
                     stats = newStats,
                     skills = newSkills,
                     timeline = (listOf(entry) + life.timeline).take(150)
@@ -474,10 +476,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _showCheatMenuSheet.value = false
     }
 
-    fun cheatAddMoney(amount: Double) {
+    fun cheatAddMoney(usdAmount: Double) {
         val life = uiState.value.life ?: return
         viewModelScope.launch {
-            val newMoney = life.money + amount
+            val localizedAmount = SimulationEngine.localFxFromUsd(usdAmount, life.country)
+            val newMoney = life.money + localizedAmount
             repo.saveLifeState(
                 life.copy(
                     money = newMoney,
@@ -487,7 +490,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 recordSnapshot = false
             )
             emitCue(SoundCue.CHEAT)
-            _toastMessage.value = "Injected ${SimulationEngine.formatMoney(amount, life.country.currencySymbol)}."
+            _toastMessage.value = "Injected ${SimulationEngine.formatMoney(localizedAmount, life.country.currencySymbol)}."
         }
     }
 

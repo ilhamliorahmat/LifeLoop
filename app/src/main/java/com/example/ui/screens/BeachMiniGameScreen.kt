@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.engine.BeachDigSession
 import com.example.domain.engine.BeachTileOutcome
 import com.example.domain.engine.MiniGameEngine
+import com.example.domain.engine.SimulationEngine
+import com.example.domain.model.CountryProfile
 import com.example.domain.model.WalletState
 import kotlinx.coroutines.delay
 
@@ -27,6 +29,7 @@ import kotlinx.coroutines.delay
 fun BeachMiniGameScreen(
     session: BeachDigSession?,
     wallet: WalletState,
+    country: CountryProfile,
     onStartSession: () -> Unit,
     onDigTile: (Int) -> Unit,
     onRefillWithToken: () -> Unit,
@@ -99,7 +102,7 @@ fun BeachMiniGameScreen(
                     )
                     if (session != null) {
                         Text(
-                            text = "Session Haul: +$${session.totalCashFound.toInt()} · +${session.totalTokensFound} Tokens",
+                            text = "Session Haul: +${SimulationEngine.formatMoney(session.totalCashFound, country.currencySymbol)} · +${session.totalTokensFound} Tokens",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -178,9 +181,14 @@ fun BeachMiniGameScreen(
                                         Text(
                                             text = when (tile.outcome) {
                                                 BeachTileOutcome.EMPTY_SAND -> "Sand"
-                                                BeachTileOutcome.SEA_SHELL -> "+$65"
-                                                BeachTileOutcome.BURIED_COINS -> "+$280"
-                                                BeachTileOutcome.GOLD_RING -> "+$1.2K"
+                                                BeachTileOutcome.SEA_SHELL,
+                                                BeachTileOutcome.BURIED_COINS,
+                                                BeachTileOutcome.GOLD_RING -> "+${
+                                                    SimulationEngine.formatMoney(
+                                                        SimulationEngine.localFxFromUsd(tile.outcome.cashReward, country),
+                                                        country.currencySymbol
+                                                    )
+                                                }"
                                                 BeachTileOutcome.CHRONO_TOKEN -> "+1 TKN"
                                                 BeachTileOutcome.CRAB_PINCH -> "Crab!"
                                             },

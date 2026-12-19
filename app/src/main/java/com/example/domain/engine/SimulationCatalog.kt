@@ -7,15 +7,20 @@ import com.example.domain.model.CountryProfile
 import com.example.domain.model.EducationLevel
 
 object SimulationCatalog {
+    private const val BASE_COL_JPY = 1_000_000.0
+
+    private fun colFor(fxPercent: Double, colMult: Double): Double =
+        BASE_COL_JPY * colMult * (100.0 / fxPercent)
+
     val countries = listOf(
-        CountryProfile("US", "United States", "$", 0.22, 18000.0, 76),
-        CountryProfile("JP", "Japan", "¥", 0.20, 15000.0, 92),
-        CountryProfile("GB", "United Kingdom", "£", 0.24, 17500.0, 86),
-        CountryProfile("FR", "France", "€", 0.26, 16500.0, 90),
-        CountryProfile("SG", "Singapore", "S$", 0.14, 21000.0, 94),
-        CountryProfile("DE", "Germany", "€", 0.25, 16000.0, 89),
-        CountryProfile("ID", "Indonesia", "Rp", 0.15, 7500.0, 72),
-        CountryProfile("BR", "Brazil", "R$", 0.18, 9500.0, 74)
+        CountryProfile("JP", "Japan", "¥", 0.20, colFor(100.0, 1.00), 92, fxPercent = 100.0, salaryMult = 1.00, colMult = 1.00),
+        CountryProfile("US", "United States", "$", 0.22, colFor(16200.0, 1.39), 76, fxPercent = 16200.0, salaryMult = 1.72, colMult = 1.39),
+        CountryProfile("GB", "United Kingdom", "£", 0.24, colFor(20600.0, 1.32), 86, fxPercent = 20600.0, salaryMult = 1.34, colMult = 1.32),
+        CountryProfile("DE", "Germany", "€", 0.25, colFor(17300.0, 1.25), 89, fxPercent = 17300.0, salaryMult = 1.38, colMult = 1.25),
+        CountryProfile("FR", "France", "€", 0.26, colFor(17300.0, 1.28), 90, fxPercent = 17300.0, salaryMult = 1.28, colMult = 1.28),
+        CountryProfile("SG", "Singapore", "S$", 0.14, colFor(12400.0, 1.74), 94, fxPercent = 12400.0, salaryMult = 1.64, colMult = 1.74),
+        CountryProfile("BR", "Brazil", "R$", 0.18, colFor(2800.0, 0.63), 74, fxPercent = 2800.0, salaryMult = 0.38, colMult = 0.63),
+        CountryProfile("ID", "Indonesia", "Rp", 0.15, colFor(0.9, 0.49), 72, fxPercent = 0.9, salaryMult = 0.24, colMult = 0.49)
     )
 
     val firstNamesFemale = listOf(

@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.ActivityAction
 import com.example.domain.model.LifeState
 import com.example.domain.model.WalletState
@@ -73,8 +74,12 @@ fun ActivitiesScreen(
                     ) {
                         Icon(Icons.Filled.FitnessCenter, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                         Text("Gym Workout", style = MaterialTheme.typography.titleSmall)
+                        val gymCostText = SimulationEngine.formatMoney(
+                            SimulationEngine.localActivityCost(ActivityAction.WORKOUT_MINIGAME, life.country),
+                            life.country.currencySymbol
+                        )
                         Text(
-                            "Rep timing ($25)",
+                            "Rep timing ($gymCostText)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.tertiary
                         )
@@ -149,9 +154,10 @@ fun ActivitiesScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (action.costMoney > 0) {
+                    val localizedCost = SimulationEngine.localActivityCost(action, life.country)
+                    if (localizedCost > 0) {
                         Text(
-                            text = "${life.country.currencySymbol}${action.costMoney.toInt()}",
+                            text = SimulationEngine.formatMoney(localizedCost, life.country.currencySymbol),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.secondary
                         )

@@ -211,7 +211,7 @@ fun StatsLegacyScreen(
                             )
                         }
                         Text(
-                            SimulationEngine.formatMoney(legacy.peakNetWorth),
+                            SimulationEngine.formatMoney(legacy.peakNetWorth, legacy.currencySymbol),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
