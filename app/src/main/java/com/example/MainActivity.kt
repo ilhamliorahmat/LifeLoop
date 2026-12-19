@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -37,7 +38,7 @@ import com.example.ui.theme.LifeLoopTheme
 import com.example.ui.viewmodel.GameViewModel
 import kotlinx.coroutines.flow.collectLatest
 
-private enum class MainTab(
+enum class MainTab(
     val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
@@ -107,6 +108,7 @@ private fun LifeLoopRoot(
     val navController = rememberNavController()
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(MainTab.LIFE) }
+    var careerInitialSection by remember { mutableIntStateOf(0) }
 
     var creatorParentLegacy by remember { mutableStateOf<LifeState?>(null) }
     var creatorInheritedChild by remember { mutableStateOf<RelationshipPerson?>(null) }
@@ -246,7 +248,11 @@ private fun LifeLoopRoot(
 
         composable(Routes.MAIN) {
             BackHandler {
-                navController.popBackStack(Routes.HOME_MENU, inclusive = false)
+                if (activeTab != MainTab.LIFE) {
+                    activeTab = MainTab.LIFE
+                } else {
+                    navController.popBackStack(Routes.HOME_MENU, inclusive = false)
+                }
             }
             val currentLife = uiState.life
             if (currentLife == null) {
@@ -254,149 +260,182 @@ private fun LifeLoopRoot(
                     CircularProgressIndicator()
                 }
             } else {
+                val density = LocalDensity.current
+                var bottomDockHeightPx by remember { mutableIntStateOf(0) }
+
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val useRail = maxWidth >= 600.dp
+                    val bottomDockPadding = if (!useRail && bottomDockHeightPx > 0) {
+                        with(density) { bottomDockHeightPx.toDp() }
+                    } else {
+                        0.dp
+                    }
 
-                    Scaffold(
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
-                        topBar = {
-                            LifeLoopTopBar(
-                                life = currentLife,
-                                wallet = uiState.wallet,
-                                timeMachineEnabled = uiState.settings.timeMachineEnabled,
-                                cheatUnlocked = uiState.settings.cheatConsoleUnlocked,
-                                onAvatarClick = {
-                                    avatarStudioInitial = currentLife.avatar
-                                    avatarStudioCallback = { updated -> viewModel.updateAvatar(updated) }
-                                    navController.navigate(Routes.AVATAR_STUDIO)
-                                },
-                                onTokenClick = { viewModel.openTokenShop() },
-                                onTimeMachineClick = { navController.navigate(Routes.TIME_MACHINE) },
-                                onCheatClick = { viewModel.openCheatMenuIfUnlocked() }
-                            )
-                        },
-                        bottomBar = {
-                            if (!useRail) {
-                                NavigationBar(
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    tonalElevation = 4.dp
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Scaffold(
+                            snackbarHost = {
+                                SnackbarHost(
+                                    hostState = snackbarHostState,
+                                    modifier = Modifier.padding(bottom = bottomDockPadding)
+                                )
+                            },
+                            topBar = {
+                                LifeLoopTopBar(
+                                    life = currentLife,
+                                    wallet = uiState.wallet,
+                                    timeMachineEnabled = uiState.settings.timeMachineEnabled,
+                                    cheatUnlocked = uiState.settings.cheatConsoleUnlocked,
+                                    onAvatarClick = {
+                                        avatarStudioInitial = currentLife.avatar
+                                        avatarStudioCallback = { updated -> viewModel.updateAvatar(updated) }
+                                        navController.navigate(Routes.AVATAR_STUDIO)
+                                    },
+                                    onTokenClick = { viewModel.openTokenShop() },
+                                    onTimeMachineClick = { navController.navigate(Routes.TIME_MACHINE) },
+                                    onCheatClick = { viewModel.openCheatMenuIfUnlocked() }
+                                )
+                            }
+                        ) { innerPadding ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(
+                                        top = innerPadding.calculateTopPadding(),
+                                        bottom = bottomDockPadding
+                                    )
+                            ) {
+                                if (useRail) {
+                                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                                        MainTab.entries.forEach { tab ->
+                                            val selected = activeTab == tab
+                                            NavigationRailItem(
+                                                selected = selected,
+                                                onClick = { activeTab = tab },
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                        contentDescription = tab.label
+                                                    )
+                                                },
+                                                label = { Text(tab.label) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Box(
+                                    contentAlignment = Alignment.TopCenter,
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
                                 ) {
-                                    MainTab.entries.forEach { tab ->
-                                        val selected = activeTab == tab
-                                        NavigationBarItem(
-                                            selected = selected,
-                                            onClick = { activeTab = tab },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = tab.label
-                                                )
-                                            },
-                                            label = { Text(tab.label) },
-                                            modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                                        )
+                                    Crossfade(
+                                        targetState = activeTab,
+                                        modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
+                                        label = "main_tab_crossfade"
+                                    ) { tab ->
+                                        when (tab) {
+                                            MainTab.LIFE -> LifeFeedScreen(
+                                                life = currentLife,
+                                                godModeActive = uiState.wallet.godModeUnlocked,
+                                                onAgeUp = { viewModel.ageUp() },
+                                                onResolveDecision = { choiceId -> viewModel.resolveDecision(choiceId) },
+                                                onContinueGeneration = { child ->
+                                                    creatorParentLegacy = currentLife
+                                                    creatorInheritedChild = child
+                                                    navController.navigate(Routes.CREATOR)
+                                                },
+                                                onStartFreshLife = {
+                                                    creatorParentLegacy = null
+                                                    creatorInheritedChild = null
+                                                    navController.navigate(Routes.CREATOR)
+                                                }
+                                            )
+                                            MainTab.ACTIVITIES -> ActivitiesScreen(
+                                                life = currentLife,
+                                                wallet = uiState.wallet,
+                                                onLaunchBeachGame = {
+                                                    viewModel.startBeachSession()
+                                                    navController.navigate(Routes.BEACH)
+                                                },
+                                                onLaunchWorkoutGame = { navController.navigate(Routes.WORKOUT) },
+                                                onPerformAction = { action -> viewModel.performActivity(action) },
+                                                onOpenTokenShop = { viewModel.openTokenShop() }
+                                            )
+                                            MainTab.CAREER -> CareerFinanceScreen(
+                                                life = currentLife,
+                                                allCareersUnlocked = uiState.wallet.allCareersUnlocked,
+                                                initialSection = careerInitialSection,
+                                                onApplyJob = { role -> viewModel.applyForCareer(role) },
+                                                onQuitJob = { viewModel.quitJob() },
+                                                onEnrollUniversity = { major, grad -> viewModel.enrollUniversity(major, grad) },
+                                                onBuyAsset = { asset -> viewModel.buyAsset(asset) },
+                                                onSellAsset = { assetId -> viewModel.sellAsset(assetId) }
+                                            )
+                                            MainTab.SOCIAL -> RelationshipsScreen(
+                                                life = currentLife,
+                                                onInteract = { id, act -> viewModel.interactRelationship(id, act) },
+                                                onMeetNew = { kind -> viewModel.meetSomeoneNew(kind) }
+                                            )
+                                            MainTab.STATS -> StatsLegacyScreen(
+                                                life = currentLife,
+                                                settings = uiState.settings,
+                                                legacies = uiState.legacies,
+                                                onToggleSound = { viewModel.setSoundEnabled(it) },
+                                                onToggleHaptics = { viewModel.setHapticsEnabled(it) },
+                                                onToggleDarkMode = { viewModel.setDarkModeEnabled(it) },
+                                                onToggleTimeMachine = { viewModel.setTimeMachineEnabled(it) },
+                                                onVersionTap = { viewModel.onVersionTapped(inGame = true) },
+                                                onOpenCheatMenu = { viewModel.openCheatMenuIfUnlocked() },
+                                                onStartFreshLife = {
+                                                    creatorParentLegacy = null
+                                                    creatorInheritedChild = null
+                                                    navController.navigate(Routes.CREATOR)
+                                                },
+                                                onReturnToMenu = {
+                                                    viewModel.closeCheatMenu()
+                                                    navController.popBackStack(Routes.HOME_MENU, inclusive = false)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    ) { innerPadding ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        ) {
-                            if (useRail) {
-                                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                                    MainTab.entries.forEach { tab ->
-                                        val selected = activeTab == tab
-                                        NavigationRailItem(
-                                            selected = selected,
-                                            onClick = { activeTab = tab },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = tab.label
-                                                )
-                                            },
-                                            label = { Text(tab.label) }
-                                        )
-                                    }
-                                }
-                            }
 
-                            Box(
-                                contentAlignment = Alignment.TopCenter,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            ) {
-                                Crossfade(
-                                    targetState = activeTab,
-                                    modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
-                                    label = "main_tab_crossfade"
-                                ) { tab ->
-                                    when (tab) {
-                                        MainTab.LIFE -> LifeFeedScreen(
-                                            life = currentLife,
-                                            godModeActive = uiState.wallet.godModeUnlocked,
-                                            onAgeUp = { viewModel.ageUp() },
-                                            onResolveDecision = { choiceId -> viewModel.resolveDecision(choiceId) },
-                                            onContinueGeneration = { child ->
-                                                creatorParentLegacy = currentLife
-                                                creatorInheritedChild = child
-                                                navController.navigate(Routes.CREATOR)
-                                            },
-                                            onStartFreshLife = {
-                                                creatorParentLegacy = null
-                                                creatorInheritedChild = null
-                                                navController.navigate(Routes.CREATOR)
+                        if (!useRail) {
+                            Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                                MockupBottomContainer(
+                                    life = currentLife,
+                                    activeTab = activeTab,
+                                    isAssetsActive = careerInitialSection == 1,
+                                    onTabSelected = { tab ->
+                                        if (tab == MainTab.CAREER) {
+                                            if (activeTab == MainTab.CAREER && careerInitialSection == 0) {
+                                                activeTab = MainTab.LIFE
+                                            } else {
+                                                careerInitialSection = 0
+                                                activeTab = MainTab.CAREER
                                             }
-                                        )
-                                        MainTab.ACTIVITIES -> ActivitiesScreen(
-                                            life = currentLife,
-                                            wallet = uiState.wallet,
-                                            onLaunchBeachGame = {
-                                                viewModel.startBeachSession()
-                                                navController.navigate(Routes.BEACH)
-                                            },
-                                            onLaunchWorkoutGame = { navController.navigate(Routes.WORKOUT) },
-                                            onPerformAction = { action -> viewModel.performActivity(action) },
-                                            onOpenTokenShop = { viewModel.openTokenShop() }
-                                        )
-                                        MainTab.CAREER -> CareerFinanceScreen(
-                                            life = currentLife,
-                                            allCareersUnlocked = uiState.wallet.allCareersUnlocked,
-                                            onApplyJob = { role -> viewModel.applyForCareer(role) },
-                                            onQuitJob = { viewModel.quitJob() },
-                                            onEnrollUniversity = { major, grad -> viewModel.enrollUniversity(major, grad) },
-                                            onBuyAsset = { asset -> viewModel.buyAsset(asset) },
-                                            onSellAsset = { assetId -> viewModel.sellAsset(assetId) }
-                                        )
-                                        MainTab.SOCIAL -> RelationshipsScreen(
-                                            life = currentLife,
-                                            onInteract = { id, act -> viewModel.interactRelationship(id, act) },
-                                            onMeetNew = { kind -> viewModel.meetSomeoneNew(kind) }
-                                        )
-                                        MainTab.STATS -> StatsLegacyScreen(
-                                            life = currentLife,
-                                            settings = uiState.settings,
-                                            legacies = uiState.legacies,
-                                            onToggleSound = { viewModel.setSoundEnabled(it) },
-                                            onToggleHaptics = { viewModel.setHapticsEnabled(it) },
-                                            onToggleDarkMode = { viewModel.setDarkModeEnabled(it) },
-                                            onToggleTimeMachine = { viewModel.setTimeMachineEnabled(it) },
-                                            onVersionTap = { viewModel.onVersionTapped(inGame = true) },
-                                            onOpenCheatMenu = { viewModel.openCheatMenuIfUnlocked() },
-                                            onStartFreshLife = {
-                                                creatorParentLegacy = null
-                                                creatorInheritedChild = null
-                                                navController.navigate(Routes.CREATOR)
-                                            },
-                                            onReturnToMenu = {
-                                                viewModel.closeCheatMenu()
-                                                navController.popBackStack(Routes.HOME_MENU, inclusive = false)
-                                            }
-                                        )
+                                        } else {
+                                            activeTab = if (activeTab == tab) MainTab.LIFE else tab
+                                        }
+                                    },
+                                    onAssetsSelected = {
+                                        if (activeTab == MainTab.CAREER && careerInitialSection == 1) {
+                                            activeTab = MainTab.LIFE
+                                        } else {
+                                            careerInitialSection = 1
+                                            activeTab = MainTab.CAREER
+                                        }
+                                    },
+                                    onAgeUp = { viewModel.ageUp() },
+                                    canAgeUp = currentLife.isAlive && currentLife.pendingDecision == null,
+                                    onClickStats = {
+                                        activeTab = if (activeTab == MainTab.STATS) MainTab.LIFE else MainTab.STATS
+                                    },
+                                    onSolidHeightMeasured = { heightPx ->
+                                        bottomDockHeightPx = heightPx
                                     }
-                                }
+                                )
                             }
                         }
                     }

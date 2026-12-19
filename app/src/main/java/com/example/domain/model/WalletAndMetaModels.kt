@@ -15,7 +15,7 @@ data class WalletState(
 data class AppSettings(
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
-    val darkModeEnabled: Boolean = true,
+    val darkModeEnabled: Boolean = false,
     val cheatConsoleUnlocked: Boolean = false,
     val timeMachineEnabled: Boolean = true
 )

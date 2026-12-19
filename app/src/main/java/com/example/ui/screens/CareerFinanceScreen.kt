@@ -21,14 +21,19 @@ import com.example.domain.model.*
 fun CareerFinanceScreen(
     life: LifeState,
     allCareersUnlocked: Boolean,
+    initialSection: Int = 0,
     onApplyJob: (CareerInfo) -> Unit,
     onQuitJob: () -> Unit,
     onEnrollUniversity: (String, Boolean) -> Unit,
     onBuyAsset: (AssetItem) -> Unit,
     onSellAsset: (String) -> Unit
 ) {
-    var sectionTab by remember { mutableIntStateOf(0) }
+    var sectionTab by remember { mutableIntStateOf(initialSection) }
     var showMajorPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialSection) {
+        sectionTab = initialSection
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = sectionTab) {

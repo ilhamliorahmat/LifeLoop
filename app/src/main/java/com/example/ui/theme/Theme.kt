@@ -27,11 +27,11 @@ private val LifeLoopDarkScheme = darkColorScheme(
     errorContainer = CrimsonContainer,
     onErrorContainer = Color(0xFFFECACA),
     background = ObsidianBg,
-    onBackground = TextPrimary,
+    onBackground = DarkTextPrimary,
     surface = ObsidianSurface,
-    onSurface = TextPrimary,
+    onSurface = DarkTextPrimary,
     surfaceVariant = ObsidianCard,
-    onSurfaceVariant = TextSecondary,
+    onSurfaceVariant = DarkTextSecondary,
     surfaceContainerLowest = ObsidianBg,
     surfaceContainerLow = ObsidianSurface,
     surfaceContainer = ObsidianCard,
@@ -41,19 +41,19 @@ private val LifeLoopDarkScheme = darkColorScheme(
 )
 
 private val LifeLoopLightScheme = lightColorScheme(
-    primary = EmeraldLightPrimary,
+    primary = MockupRedHeader,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD1FAE5),
-    onPrimaryContainer = Color(0xFF064E3B),
-    secondary = Color(0xFFD97706),
+    primaryContainer = Color(0xFFFEE2E2),
+    onPrimaryContainer = Color(0xFF991B1B),
+    secondary = AmberGold,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFEF3C7),
-    onSecondaryContainer = Color(0xFF78350F),
-    tertiary = Color(0xFF0284C7),
+    secondaryContainer = AmberContainer,
+    onSecondaryContainer = AmberOnContainer,
+    tertiary = SkyAccent,
     onTertiary = Color.White,
-    error = Color(0xFFDC2626),
+    error = CrimsonAlert,
     onError = Color.White,
-    errorContainer = Color(0xFFFEE2E2),
+    errorContainer = CrimsonContainer,
     onErrorContainer = Color(0xFF7F1D1D),
     background = PaperBg,
     onBackground = PaperTextPrimary,
@@ -79,7 +79,7 @@ val LifeLoopShapes = Shapes(
 
 @Composable
 fun LifeLoopTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) LifeLoopDarkScheme else LifeLoopLightScheme

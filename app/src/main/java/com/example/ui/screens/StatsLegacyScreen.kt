@@ -83,7 +83,7 @@ fun StatsLegacyScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         StatProgressRow("Persuasion", life.skills.persuasion, AmberGold, Modifier.weight(1f))
-                        StatProgressRow("Street Smarts", life.skills.streetSmarts, TextSecondary, Modifier.weight(1f))
+                        StatProgressRow("Street Smarts", life.skills.streetSmarts, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
                     }
                 }
             }

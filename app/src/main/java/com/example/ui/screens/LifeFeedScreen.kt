@@ -17,7 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.*
-import com.example.ui.components.StatProgressRow
 import com.example.ui.theme.*
 
 @Composable
@@ -35,50 +34,6 @@ fun LifeFeedScreen(
             .padding(horizontal = 16.dp)
     ) {
         Spacer(modifier = Modifier.height(10.dp))
-
-        // Core 4 RPG Stat Gauges + Status Tags
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(14.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = life.currentCareer?.title ?: life.education.label,
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (godModeActive) {
-                            BadgeLabel("GOD MODE", AmberGold)
-                        }
-                        if (life.prisonMonthsRemaining > 0) {
-                            BadgeLabel("PRISON ${life.prisonMonthsRemaining}m", CrimsonAlert)
-                        } else if (life.activeIllnesses.isNotEmpty()) {
-                            BadgeLabel(life.activeIllnesses.first(), CrimsonAlert)
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatProgressRow("Health", life.stats.health, EmeraldPrimary, Modifier.weight(1f))
-                    StatProgressRow("Happiness", life.stats.happiness, AmberGold, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatProgressRow("Smarts", life.stats.smarts, SkyAccent, Modifier.weight(1f))
-                    StatProgressRow("Looks", life.stats.looks, VioletAccent, Modifier.weight(1f))
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
 
         // Branching Decision Card when active
         AnimatedVisibility(
@@ -171,7 +126,7 @@ fun LifeFeedScreen(
         // Chronological Life Log (Pure BitLife-style text, no cards)
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
             modifier = Modifier.weight(1f)
         ) {
             items(life.timeline, key = { it.id }) { event ->
@@ -219,42 +174,6 @@ fun LifeFeedScreen(
             }
         }
 
-        // Bottom Age Up Bar
-        if (life.isAlive) {
-            Button(
-                onClick = onAgeUp,
-                enabled = life.pendingDecision == null,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-                    .height(54.dp)
-                    .testTag("age_up_button")
-            ) {
-                Icon(Icons.Filled.AddCircle, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (life.pendingDecision != null) "Resolve Event Above First" else "Advance ${life.timeStepMode.label}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun BadgeLabel(text: String, color: androidx.compose.ui.graphics.Color) {
-    Surface(
-        color = color.copy(alpha = 0.16f),
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.5f))
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
     }
 }
