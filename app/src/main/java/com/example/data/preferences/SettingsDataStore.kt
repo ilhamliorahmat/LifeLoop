@@ -21,6 +21,7 @@ class SettingsDataStore(private val context: Context) {
         val TM_FREE = booleanPreferencesKey("cheat_tm_free")
         val GOD_MODE = booleanPreferencesKey("cheat_god_mode")
         val ALL_CAREERS = booleanPreferencesKey("cheat_all_careers")
+        val BYPASS_EVENTS = booleanPreferencesKey("dev_bypass_events")
         val SOUND = booleanPreferencesKey("sound_enabled")
         val HAPTICS = booleanPreferencesKey("haptics_enabled")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
@@ -36,7 +37,8 @@ class SettingsDataStore(private val context: Context) {
             shovelCooldownUntilEpochMs = prefs[Keys.SHOVEL_COOLDOWN] ?: 0L,
             timeMachineFreeUnlocked = prefs[Keys.TM_FREE] ?: false,
             godModeUnlocked = prefs[Keys.GOD_MODE] ?: false,
-            allCareersUnlocked = prefs[Keys.ALL_CAREERS] ?: false
+            allCareersUnlocked = prefs[Keys.ALL_CAREERS] ?: false,
+            bypassEventsEnabled = prefs[Keys.BYPASS_EVENTS] ?: false
         )
     }
 
@@ -44,7 +46,7 @@ class SettingsDataStore(private val context: Context) {
         AppSettings(
             soundEnabled = prefs[Keys.SOUND] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS] ?: true,
-            darkModeEnabled = prefs[Keys.DARK_MODE] ?: true,
+            darkModeEnabled = prefs[Keys.DARK_MODE] ?: false,
             cheatConsoleUnlocked = prefs[Keys.CHEAT_UNLOCKED] ?: false,
             timeMachineEnabled = prefs[Keys.TIME_MACHINE_ENABLED] ?: true
         )
@@ -80,11 +82,17 @@ class SettingsDataStore(private val context: Context) {
         context.lifeLoopDataStore.edit { it[Keys.CHEAT_UNLOCKED] = true }
     }
 
-    suspend fun setCheatFlags(tmFree: Boolean? = null, godMode: Boolean? = null, allCareers: Boolean? = null) {
+    suspend fun setCheatFlags(
+        tmFree: Boolean? = null,
+        godMode: Boolean? = null,
+        allCareers: Boolean? = null,
+        bypassEvents: Boolean? = null
+    ) {
         context.lifeLoopDataStore.edit { prefs ->
             tmFree?.let { prefs[Keys.TM_FREE] = it }
             godMode?.let { prefs[Keys.GOD_MODE] = it }
             allCareers?.let { prefs[Keys.ALL_CAREERS] = it }
+            bypassEvents?.let { prefs[Keys.BYPASS_EVENTS] = it }
         }
     }
 

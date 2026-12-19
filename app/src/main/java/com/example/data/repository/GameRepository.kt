@@ -120,8 +120,12 @@ class GameRepository(
     suspend fun spendToken(cost: Int): Boolean = prefs.spendToken(cost)
     suspend fun updateShovel(charges: Int, cooldownUntilMs: Long) = prefs.updateShovel(charges, cooldownUntilMs)
     suspend fun unlockCheatConsole() = prefs.unlockCheatConsole()
-    suspend fun setCheatFlags(tmFree: Boolean? = null, godMode: Boolean? = null, allCareers: Boolean? = null) =
-        prefs.setCheatFlags(tmFree, godMode, allCareers)
+    suspend fun setCheatFlags(
+        tmFree: Boolean? = null,
+        godMode: Boolean? = null,
+        allCareers: Boolean? = null,
+        bypassEvents: Boolean? = null
+    ) = prefs.setCheatFlags(tmFree, godMode, allCareers, bypassEvents)
     suspend fun updateSettings(
         soundEnabled: Boolean? = null,
         hapticsEnabled: Boolean? = null,

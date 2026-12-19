@@ -8,13 +8,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.engine.SimulationCatalog
 import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.ActivityAction
+import com.example.domain.model.CountryProfile
 import com.example.domain.model.LifeState
 import com.example.domain.model.WalletState
 
@@ -25,8 +30,10 @@ fun ActivitiesScreen(
     onLaunchBeachGame: () -> Unit,
     onLaunchWorkoutGame: () -> Unit,
     onPerformAction: (ActivityAction) -> Unit,
+    onEmigrate: (CountryProfile) -> Unit,
     onOpenTokenShop: () -> Unit
 ) {
+    var showEmigrateDialog by remember { mutableStateOf(false) }
     val standardActions = ActivityAction.entries.filter {
         it != ActivityAction.BEACH_MINIGAME && it != ActivityAction.WORKOUT_MINIGAME
     }
@@ -116,6 +123,38 @@ fun ActivitiesScreen(
         }
 
         item {
+            val canRelocateScreen = life.isAlive && life.ageYears >= 18 && life.prisonMonthsRemaining == 0
+            Surface(
+                onClick = { if (canRelocateScreen) showEmigrateDialog = true },
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().testTag("open_emigrate_dialog")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Icon(Icons.Filled.FlightTakeoff, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Emigrate / Move Country", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = when {
+                                life.prisonMonthsRemaining > 0 -> "Unavailable while in prison"
+                                life.ageYears < 18 -> "Unlocks at age 18"
+                                else -> "Currently in ${life.country.name}. Requires 3x destination COL, fee, and resigning current job."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        item {
             Spacer(modifier = Modifier.height(4.dp))
             Text("Life & RPG Actions", style = MaterialTheme.typography.titleMedium)
         }
@@ -167,5 +206,86 @@ fun ActivitiesScreen(
                 }
             }
         }
+    }
+
+    if (showEmigrateDialog) {
+        val destinations = SimulationCatalog.countries.filter { !it.code.equals(life.country.code, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { showEmigrateDialog = false },
+            icon = { Icon(Icons.Filled.FlightTakeoff, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Move to Another Country") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = "Moving converts cash and assets to the new currency, charges a relocation fee, and requires resigning your current job.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    destinations.forEach { dest ->
+                        val minNetWorthLocal = SimulationEngine.emigrationMinNetWorthInCurrent(life.country, dest)
+                        val feeLocal = SimulationEngine.emigrationCostInCurrent(life.country, dest)
+                        val minNetWorthDest = SimulationEngine.emigrationMinNetWorthInDest(dest)
+                        val meetsWealth = SimulationEngine.convertCurrency(life.netWorth, life.country, dest) >= minNetWorthDest
+                        val meetsCash = life.money >= feeLocal
+                        val canMove = life.isAlive && life.ageYears >= 18 && life.prisonMonthsRemaining == 0 && meetsWealth && meetsCash
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (canMove) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().padding(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${dest.name} (${dest.currencySymbol})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Tax ${(dest.taxRate * 100).toInt()}% · Health ${dest.healthcareRating}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Min 3x COL: ${SimulationEngine.formatMoney(minNetWorthLocal, life.country.currencySymbol)} · Fee: ${SimulationEngine.formatMoney(feeLocal, life.country.currencySymbol)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (canMove) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = {
+                                        showEmigrateDialog = false
+                                        onEmigrate(dest)
+                                    },
+                                    enabled = canMove,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("emigrate_to_${dest.code.lowercase()}")
+                                ) {
+                                    Text("Move")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showEmigrateDialog = false },
+                    modifier = Modifier.testTag("close_emigrate_dialog")
+                ) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }

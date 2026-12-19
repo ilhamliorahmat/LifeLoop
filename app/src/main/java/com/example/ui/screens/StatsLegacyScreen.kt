@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.AppSettings
 import com.example.domain.model.LegacySummary
@@ -150,7 +151,7 @@ fun StatsLegacyScreen(
                         ) {
                             Icon(Icons.Filled.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Open Master Cheat Menu")
+                            Text("Open Dev Mode")
                         }
                     }
 
@@ -168,7 +169,7 @@ fun StatsLegacyScreen(
                     ) {
                         Text("Build Version", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "v1.4.0",
+                            text = "v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

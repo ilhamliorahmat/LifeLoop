@@ -155,7 +155,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val current = uiState.value.life ?: return
         if (!current.isAlive) return
         viewModelScope.launch {
-            val result = SimulationEngine.advanceStep(current, godMode = uiState.value.wallet.godModeUnlocked)
+            val result = SimulationEngine.advanceStep(
+                current,
+                godMode = uiState.value.wallet.godModeUnlocked,
+                bypassEvents = uiState.value.wallet.bypassEventsEnabled
+            )
             if (result.tokensEarned > 0) repo.addTokens(result.tokensEarned)
             repo.saveLifeState(result.state, recordSnapshot = true)
             emitCue(result.soundCue)
@@ -178,6 +182,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val result = SimulationEngine.performActivity(current, action)
             if (result.tokensEarned > 0) repo.addTokens(result.tokensEarned)
             repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let {
+                _toastMessage.value = "${it.title}: ${it.description}"
+            }
+        }
+    }
+
+    fun emigrate(destination: CountryProfile) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = SimulationEngine.emigrateToCountry(current, destination)
+            repo.saveLifeState(result.state, recordSnapshot = true)
             emitCue(result.soundCue)
             result.state.timeline.firstOrNull()?.let {
                 _toastMessage.value = "${it.title}: ${it.description}"
@@ -424,7 +440,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 _showCheatMenuSheet.value = true
                 emitCue(SoundCue.CHEAT)
             } else {
-                _toastMessage.value = "Cheat Mode unlocked. Open the Terminal icon in-game."
+                _toastMessage.value = "Dev Mode unlocked. Open the Terminal icon in-game."
                 emitCue(SoundCue.TAP)
             }
             return
@@ -456,12 +472,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (openDrawerNow) {
                     _showCheatMenuSheet.value = true
                 } else {
-                    _toastMessage.value = "Cheat Mode unlocked. Available in-game."
+                    _toastMessage.value = "Dev Mode unlocked. Available in-game."
                 }
                 emitCue(SoundCue.CHEAT)
             }
         } else {
-            _cheatKeyError.value = "Invalid master key."
+            _cheatKeyError.value = "Invalid key."
             emitCue(SoundCue.WARNING)
         }
     }
@@ -530,11 +546,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun cheatToggleFlag(tmFree: Boolean? = null, godMode: Boolean? = null, allCareers: Boolean? = null) {
+    fun cheatToggleFlag(
+        tmFree: Boolean? = null,
+        godMode: Boolean? = null,
+        allCareers: Boolean? = null,
+        bypassEvents: Boolean? = null
+    ) {
         viewModelScope.launch {
-            repo.setCheatFlags(tmFree = tmFree, godMode = godMode, allCareers = allCareers)
-            uiState.value.life?.let {
-                repo.saveLifeState(it.copy(isCheatedRun = true), recordSnapshot = false)
+            repo.setCheatFlags(
+                tmFree = tmFree,
+                godMode = godMode,
+                allCareers = allCareers,
+                bypassEvents = bypassEvents
+            )
+            uiState.value.life?.let { life ->
+                val updated = life.copy(
+                    isCheatedRun = true,
+                    pendingDecision = if (bypassEvents == true) null else life.pendingDecision
+                )
+                repo.saveLifeState(updated, recordSnapshot = false)
             }
             emitCue(SoundCue.CHEAT)
         }

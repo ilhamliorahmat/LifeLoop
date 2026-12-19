@@ -280,4 +280,79 @@ class LifeLoopEngineTest {
         assertEquals(200_000.0, groups[0].items[1].value, 0.01)
         assertEquals(1, groups[1].count)
     }
+
+    @Test
+    fun devModeBypassEventsSkipsAllStepEventsAndClearsPendingDecision() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val life = SimulationEngine.createNewLife(
+            firstName = "Alex",
+            lastName = "Rivera",
+            gender = Gender.NON_BINARY,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.WORKAHOLIC),
+            seed = 99
+        ).copy(
+            ageMonths = 22 * 12,
+            pendingDecision = PendingDecision(
+                id = "test_decision",
+                category = EventCategory.CAREER,
+                title = "Blocking Event",
+                prompt = "Pick one.",
+                choices = listOf(DecisionChoice("a", "Option A", "Hint"))
+            )
+        )
+        val initialTimelineSize = life.timeline.size
+        val result = SimulationEngine.advanceStep(life, godMode = false, seed = 99, bypassEvents = true)
+        assertEquals(23 * 12, result.state.ageMonths)
+        assertNull(result.state.pendingDecision)
+        assertEquals(initialTimelineSize, result.state.timeline.size)
+        assertEquals(0, result.tokensEarned)
+        assertTrue(result.state.activeIllnesses.isEmpty())
+    }
+
+    @Test
+    fun emigrationEnforcesThreeTimesColFeeAndMandatoryJobResignation() {
+        val id = SimulationCatalog.countries.first { it.code == "ID" }
+        val jp = SimulationCatalog.countries.first { it.code == "JP" }
+        val barista = SimulationCatalog.careerTemplates.first { it.id == "barista" }
+
+        // Wealth too low (< 3x Japan COL = ¥3,000,000)
+        val poorLife = SimulationEngine.createNewLife(
+            firstName = "Rafi",
+            lastName = "Wijaya",
+            gender = Gender.MALE,
+            country = id,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.RESILIENT),
+            seed = 3
+        ).copy(
+            ageMonths = 25 * 12,
+            money = 10_000_000.0, // ~¥90,000, far below ¥3,000,000
+            currentCareer = barista
+        )
+        val rejected = SimulationEngine.emigrateToCountry(poorLife, jp)
+        assertEquals("ID", rejected.state.country.code)
+        assertNotNull(rejected.state.currentCareer)
+
+        // Under 18 rejected even with wealth
+        val minorLife = poorLife.copy(ageMonths = 16 * 12, money = 1_000_000_000.0)
+        assertEquals("ID", SimulationEngine.emigrateToCountry(minorLife, jp).state.country.code)
+
+        // Eligible: 1,000,000,000 IDR == ¥9,000,000 (>= 3x ¥1,000,000 COL)
+        // Relocation fee = 0.5x ¥1,000,000 = ¥500,000 (~55,555,600 IDR) -> remaining ~¥8,500,000
+        val richLife = poorLife.copy(
+            money = 1_000_000_000.0,
+            assets = listOf(AssetItem("veh_1", "Reliable Hatchback", AssetCategory.VEHICLE, 100_000_000.0, -0.08, 1_000_000.0))
+        )
+        val moved = SimulationEngine.emigrateToCountry(richLife, jp)
+        assertEquals("JP", moved.state.country.code)
+        assertNull("Job resignation must be mandatory when emigrating", moved.state.currentCareer)
+        assertEquals(8_500_000.0, moved.state.money, 5_000.0)
+        assertEquals(900_000.0, moved.state.assets.first().value, 1_000.0)
+    }
 }

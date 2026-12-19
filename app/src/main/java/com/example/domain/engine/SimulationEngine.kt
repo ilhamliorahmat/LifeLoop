@@ -253,7 +253,8 @@ object SimulationEngine {
     fun advanceStep(
         state: LifeState,
         godMode: Boolean,
-        seed: Int = Random.nextInt()
+        seed: Int = Random.nextInt(),
+        bypassEvents: Boolean = false
     ): SimulationResult {
         if (!state.isAlive) return SimulationResult(state, 0, SoundCue.WARNING)
         val r = Random(seed)
@@ -428,7 +429,7 @@ object SimulationEngine {
         }
 
         // Random illness chance
-        if (!godMode && illnesses.isEmpty() && r.nextFloat() < (0.04f * fractionOfYear.toFloat() + if (newYears > 60) 0.05f else 0f)) {
+        if (!godMode && !bypassEvents && illnesses.isEmpty() && r.nextFloat() < (0.04f * fractionOfYear.toFloat() + if (newYears > 60) 0.05f else 0f)) {
             val bug = listOf("Seasonal Flu", "Migraine Cluster", "Hypertension", "Sports Sprain").random(r)
             illnesses.add(bug)
             cue = SoundCue.WARNING
@@ -449,7 +450,7 @@ object SimulationEngine {
             if (!rel.isAlive) rel else {
                 val relNewAge = rel.ageMonths + stepMonths
                 val relYears = relNewAge / 12
-                val diesNaturally = rel.role != RelationRole.CHILD && relYears > 82 && r.nextFloat() < (0.14f * fractionOfYear.toFloat())
+                val diesNaturally = !bypassEvents && rel.role != RelationRole.CHILD && relYears > 82 && r.nextFloat() < (0.14f * fractionOfYear.toFloat())
                 if (diesNaturally) {
                     newEntries.add(
                         LifeEventEntry(
@@ -470,7 +471,9 @@ object SimulationEngine {
         }
 
         // 7. Dynamic Branching Event Decision
-        val pendingDecision = if (state.pendingDecision == null && prisonMonths == 0 && r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f))) {
+        val pendingDecision = if (bypassEvents) {
+            null
+        } else if (state.pendingDecision == null && prisonMonths == 0 && r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f))) {
             generateDecision(newYears, career, state.country, r)
         } else {
             state.pendingDecision
@@ -559,6 +562,7 @@ object SimulationEngine {
             netWorth = netWorthNow
         )).takeLast(120)
 
+        val finalEntries = if (bypassEvents) emptyList() else newEntries
         val updatedState = state.copy(
             ageMonths = newAgeMonths,
             isAlive = isAlive,
@@ -578,12 +582,12 @@ object SimulationEngine {
             fame = fame,
             followers = followers,
             prisonMonthsRemaining = prisonMonths,
-            timeline = (newEntries + state.timeline).take(150),
+            timeline = (finalEntries + state.timeline).take(150),
             statHistory = updatedStatHistory,
-            pendingDecision = if (isAlive) pendingDecision else null
+            pendingDecision = if (isAlive && !bypassEvents) pendingDecision else null
         )
 
-        return SimulationResult(updatedState, tokensEarned, cue)
+        return SimulationResult(updatedState, if (bypassEvents) 0 else tokensEarned, if (bypassEvents) SoundCue.TAP else cue)
     }
 
     fun resolveDecision(state: LifeState, choiceId: String, seed: Int = Random.nextInt()): SimulationResult {
@@ -1147,6 +1151,95 @@ object SimulationEngine {
             state = state.copy(
                 money = state.money + asset.value,
                 assets = state.assets.filterNot { it.id == assetId },
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = SoundCue.MILESTONE
+        )
+    }
+
+    fun emigrationMinNetWorthInDest(destination: CountryProfile): Double =
+        roundForCurrency(annualCostOfLiving(destination) * 3.0, destination)
+
+    fun emigrationMinNetWorthInCurrent(from: CountryProfile, destination: CountryProfile): Double =
+        roundForCurrency(convertCurrency(emigrationMinNetWorthInDest(destination), destination, from), from)
+
+    fun emigrationCostInCurrent(from: CountryProfile, destination: CountryProfile): Double =
+        roundForCurrency(convertCurrency(annualCostOfLiving(destination) * 0.5, destination, from), from)
+
+    fun emigrateToCountry(state: LifeState, destination: CountryProfile): SimulationResult {
+        if (!state.isAlive || state.prisonMonthsRemaining > 0) {
+            return SimulationResult(state, soundCue = SoundCue.WARNING)
+        }
+        if (state.ageYears < 18) {
+            val entry = milestone(state.ageMonths, state.formattedAge(), "Relocation Blocked", "You must be at least 18 to move abroad.")
+            return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+        }
+        if (destination.code.equals(state.country.code, ignoreCase = true)) {
+            return SimulationResult(state, soundCue = SoundCue.TAP)
+        }
+
+        val minNetWorthDest = emigrationMinNetWorthInDest(destination)
+        val currentNetWorthInDest = convertCurrency(state.netWorth, state.country, destination)
+        val relocationFee = emigrationCostInCurrent(state.country, destination)
+
+        if (currentNetWorthInDest < minNetWorthDest) {
+            val reqText = formatMoney(emigrationMinNetWorthInCurrent(state.country, destination), state.country.currencySymbol)
+            val entry = milestone(
+                state.ageMonths,
+                state.formattedAge(),
+                "Cannot Emigrate to ${destination.name}",
+                "Requires net worth of at least $reqText (3x destination COL)."
+            )
+            return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+        }
+
+        if (state.money < relocationFee) {
+            val feeText = formatMoney(relocationFee, state.country.currencySymbol)
+            val entry = milestone(
+                state.ageMonths,
+                state.formattedAge(),
+                "Cannot Afford Move to ${destination.name}",
+                "Need $feeText in liquid cash for relocation expenses."
+            )
+            return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+        }
+
+        val oldCountry = state.country
+        val oldJobTitle = state.currentCareer?.title
+        val convertedMoney = roundForCurrency(
+            convertCurrency(state.money - relocationFee, oldCountry, destination),
+            destination
+        ).coerceAtLeast(0.0)
+        val convertedAssets = state.assets.map { asset ->
+            asset.copy(
+                value = roundForCurrency(convertCurrency(asset.value, oldCountry, destination), destination).coerceAtLeast(1.0),
+                annualUpkeep = roundForCurrency(convertCurrency(asset.annualUpkeep, oldCountry, destination), destination)
+            )
+        }
+        val convertedNetWorth = convertedMoney + convertedAssets.sumOf { it.value }
+        val convertedPeak = max(
+            roundForCurrency(convertCurrency(state.peakNetWorth, oldCountry, destination), destination),
+            convertedNetWorth
+        )
+
+        val feeText = formatMoney(relocationFee, oldCountry.currencySymbol)
+        val newCashText = formatMoney(convertedMoney, destination.currencySymbol)
+        val jobClause = if (oldJobTitle != null) " Resigned from $oldJobTitle." else ""
+        val entry = milestone(
+            state.ageMonths,
+            state.formattedAge(),
+            "Relocated to ${destination.name}",
+            "Moved from ${oldCountry.name} (paid $feeText).$jobClause Cash converted to $newCashText."
+        )
+
+        return SimulationResult(
+            state = state.copy(
+                country = destination,
+                money = convertedMoney,
+                assets = convertedAssets,
+                peakNetWorth = convertedPeak,
+                currentCareer = null,
+                stats = state.stats.copy(happiness = state.stats.happiness + 4).clamped(),
                 timeline = (listOf(entry) + state.timeline).take(150)
             ),
             soundCue = SoundCue.MILESTONE

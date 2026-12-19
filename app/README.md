@@ -1,0 +1,52 @@
+# LifeLoop
+
+Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
+
+**Current Version:** `0.1.1.0 (Beta)`
+
+## Features
+
+- **Localized Multi-Country Economy:** Play across 8 countries (Japan, United States, United Kingdom, Germany, France, Singapore, Brazil, Indonesia) using canonical FX, tax, healthcare, salary, and cost-of-living profiles.
+- **Emigration / Relocation:** Move abroad from age 18 when not in prison. Requires net worth of at least **3x destination annual COL**, charges a relocation fee (`0.5x destination annual COL` converted to your current currency), converts liquid cash and owned assets into the new currency, and requires resigning your current job.
+- **Monolithic Chronological Life Feed:** Compact oldest-to-newest event log grouped under a single header per age/step (`January` through `December` in Monthly mode), with automatic scroll to the latest update.
+- **Careers, Education & Grouped Assets:** Multiple career ladders, university and graduate programs, plus separated **Buy Assets** and **Owned** tabs. Duplicate owned assets roll up into sub-groups showing total count and value, with a detail dialog to inspect and sell individual units.
+- **Relationships & Generations:** Family, friends, partners, spouses, children, pets, and multi-generation inheritance with cross-currency normalization.
+- **Mini-Games & Time Machine:** Beach Treasure Dig, Gym Workout rep-timing game, and 5-year snapshot rewind.
+- **Dev Mode:** Hidden testing console with toggles for **Bypass All Events** (skips all decision popups, random events, and step feed logs while advancing state), **God Mode**, **Free Time Machine**, and **Unlock All Careers**.
+
+## Version Naming System
+
+LifeLoop uses a 4-segment `Version.Iteration.Build.Patch (Stage)` scheme:
+
+| Segment | Meaning | When to Increment |
+| :--- | :--- | :--- |
+| **`Version`** | Major platform milestone | Fundamental system-wide architectural rewrites |
+| **`Iteration`** | Major feature milestone | Major new features or cross-platform milestones |
+| **`Build`** | Revamp milestone | Major visual, UX, or gameplay revamps |
+| **`Patch`** | Maintenance patch | Minor updates, functions, bug fixes, and documentation refinements |
+
+During active early development, builds use the **`0.1.x.x (Beta)`** track. The displayed version in Settings and Stats reads directly from `BuildConfig.VERSION_NAME` in `app/build.gradle.kts`.
+
+### Recent Milestones
+
+- **`0.1.1.0 (Beta)`:** Mockup UI revamp, monolithic auto-scrolling life feed with month names, canonical `CountryProfile` FX hydration fix, split/grouped asset management, Dev Mode rename with Bypass All Events, country emigration, and initial README.
+
+## Architecture
+
+- **UI:** Jetpack Compose, Material 3, Navigation Compose, `StateFlow` / `collectAsStateWithLifecycle`
+- **State & Logic:** MVVM (`GameViewModel`), pure Kotlin simulation engine (`SimulationEngine`, `SimulationCatalog`, `MiniGameEngine`)
+- **Persistence:** Room + Moshi JSON serialization (`LifeJsonCodec`) and Preferences DataStore (`SettingsDataStore`)
+
+## Build & Test
+
+Run local unit tests:
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+Build debug APK:
+
+```bash
+./gradlew :app:assembleDebug
+```

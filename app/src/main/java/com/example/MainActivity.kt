@@ -358,6 +358,7 @@ private fun LifeLoopRoot(
                                                 },
                                                 onLaunchWorkoutGame = { navController.navigate(Routes.WORKOUT) },
                                                 onPerformAction = { action -> viewModel.performActivity(action) },
+                                                onEmigrate = { dest -> viewModel.emigrate(dest) },
                                                 onOpenTokenShop = { viewModel.openTokenShop() }
                                             )
                                             MainTab.CAREER -> CareerFinanceScreen(
@@ -452,7 +453,8 @@ private fun LifeLoopRoot(
                         onRefillShovel = { viewModel.cheatRefillShovel() },
                         onToggleFreeTimeMachine = { viewModel.cheatToggleFlag(tmFree = it) },
                         onToggleGodMode = { viewModel.cheatToggleFlag(godMode = it) },
-                        onToggleAllCareers = { viewModel.cheatToggleFlag(allCareers = it) }
+                        onToggleAllCareers = { viewModel.cheatToggleFlag(allCareers = it) },
+                        onToggleBypassEvents = { viewModel.cheatToggleFlag(bypassEvents = it) }
                     )
                 }
             }

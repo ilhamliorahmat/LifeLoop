@@ -108,7 +108,7 @@ fun LifeLoopTopBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Terminal,
-                                contentDescription = "Cheat Console",
+                                contentDescription = "Dev Mode",
                                 tint = Color.White,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -555,7 +555,7 @@ fun TokenShopDialog(
                         Text("Token Uses:", style = MaterialTheme.typography.titleSmall)
                         Text("• Refill Beach Shovel instantly (1 Token)", style = MaterialTheme.typography.bodySmall)
                         Text("• Rewind Time Machine up to 5 years (1 Token)", style = MaterialTheme.typography.bodySmall)
-                        Text("• Unlock Sandbox Perks in Master Cheat Menu", style = MaterialTheme.typography.bodySmall)
+                        Text("• Unlock Sandbox Toggles in Dev Mode", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -584,11 +584,11 @@ fun CheatKeyDialog(
                 tint = MaterialTheme.colorScheme.primary
             )
         },
-        title = { Text("Developer Console") },
+        title = { Text("Dev Mode Access") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Enter master key to unlock the LifeLoop Cheat Console.",
+                    text = "Enter key to unlock LifeLoop Dev Mode.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 OutlinedTextField(
@@ -637,7 +637,8 @@ fun CheatMenuModalSheet(
     onRefillShovel: () -> Unit,
     onToggleFreeTimeMachine: (Boolean) -> Unit,
     onToggleGodMode: (Boolean) -> Unit,
-    onToggleAllCareers: (Boolean) -> Unit
+    onToggleAllCareers: (Boolean) -> Unit,
+    onToggleBypassEvents: (Boolean) -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -650,10 +651,10 @@ fun CheatMenuModalSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Master Cheat Menu", style = MaterialTheme.typography.headlineSmall)
+                Text("Dev Mode", style = MaterialTheme.typography.headlineSmall)
             }
             Text(
-                text = "Sandbox perks apply immediately and mark the active timeline as a Cheat Run.",
+                text = "Developer toggles apply immediately and mark the active timeline as a Dev Run.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -695,6 +696,13 @@ fun CheatMenuModalSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             CheatToggleRow(
+                title = "Bypass All Events",
+                subtitle = "Skip all decision popups, random events, and feed logs while aging",
+                checked = wallet.bypassEventsEnabled,
+                onCheckedChange = onToggleBypassEvents,
+                testTag = "dev_bypass_events_switch"
+            )
+            CheatToggleRow(
                 title = "God Mode (Immortality)",
                 subtitle = "Lock Health at 100% and prevent fatal aging",
                 checked = wallet.godModeUnlocked,
@@ -721,7 +729,8 @@ private fun CheatToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String? = null
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -731,7 +740,11 @@ private fun CheatToggleRow(
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
+        )
     }
 }
 

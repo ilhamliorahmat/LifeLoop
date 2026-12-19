@@ -9,7 +9,8 @@ data class WalletState(
     val shovelCooldownUntilEpochMs: Long = 0L,
     val timeMachineFreeUnlocked: Boolean = false,
     val godModeUnlocked: Boolean = false,
-    val allCareersUnlocked: Boolean = false
+    val allCareersUnlocked: Boolean = false,
+    val bypassEventsEnabled: Boolean = false
 )
 
 data class AppSettings(
