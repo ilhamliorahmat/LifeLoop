@@ -69,7 +69,6 @@ class GameRepository(
                     stateJson = json
                 )
             )
-            dao.trimOldSnapshots(state.lifeId, state.minRewindAgeMonths)
             dao.clearOtherLifeSnapshots(state.lifeId)
         }
         if (!state.isAlive) {

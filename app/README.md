@@ -2,7 +2,7 @@
 
 Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
 
-**Current Version:** `0.1.2.0 (Beta)`
+**Current Version:** `0.1.2.1 (Beta)`
 
 ## Features
 
@@ -30,6 +30,7 @@ During active early development, builds use the **`0.1.x.x (Beta)`** track. The 
 
 ### Recent Milestones
 
+- **`0.1.2.1 (Beta)`:** Synced Home Menu and About dialog version labels to `BuildConfig.VERSION_NAME`, fixed Avatar Studio edits being discarded on return to Character Creator, and kept active-life snapshots so Time Machine allows chained 60-month rewinds (capped at 60 months per jump).
 - **`0.1.2.0 (Beta)`:** Added 7 complete 3-chapter Childhood Memory Stories (ages 0 to 12, pure random, 1 per childhood, guaranteed keepsake unlock), global **Memories** category inside **Assets > Owned** (max 3 active, auto-activation when slots are free, manual deactivate picker when full, unsellable, 0% inheritance tax), and wired all 7 keepsake effects into the simulation engine.
 - **`0.1.1.1 (Beta)`:** Fixed Bypass All Events so the monolithic life feed keeps updating while skipping blocking popups and random drama; split **Occupation** and **Assets** into completely separate top-level screens.
 - **`0.1.1.0 (Beta)`:** Mockup UI revamp, monolithic auto-scrolling life feed with month names, canonical `CountryProfile` FX hydration fix, split/grouped asset management, Dev Mode rename with Bypass All Events, country emigration, and initial README.

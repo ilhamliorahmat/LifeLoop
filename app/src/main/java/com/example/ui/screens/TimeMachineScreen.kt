@@ -62,11 +62,11 @@ fun TimeMachineScreen(
                         Text("5-Year Rewind Window", style = MaterialTheme.typography.titleMedium)
                     }
                     Text(
-                        text = "Rewind up to 5 years (60 months) back in your current session to undo mistakes. Current age: ${life.formattedAge()}.",
+                        text = "Rewind up to 5 years (60 months) per jump. Older checkpoints appear after rewinding. Current age: ${life.formattedAge()}.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = if (wallet.timeMachineFreeUnlocked) "Cheat Perk Active: Free Rewinds" else "Cost: 1 Token per jump (${wallet.tokens} Tokens available)",
+                        text = if (wallet.timeMachineFreeUnlocked) "Dev Mode Active: Free Rewinds" else "Cost: 1 Token per jump (${wallet.tokens} Tokens available)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.secondary
                     )
