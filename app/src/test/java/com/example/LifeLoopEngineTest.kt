@@ -31,19 +31,19 @@ class LifeLoopEngineTest {
             seed = 42
         )
 
-        // Session under 5 years -> minRewindAgeMonths stays at startedAtAgeMonths (0)
+        // First Semester tap jumps Year 0 -> Year 1 January (12 mo), next 3 taps add 18 mo -> 30 mo
         repeat(4) {
             life = SimulationEngine.advanceStep(life, godMode = false, seed = 42 + it).state
         }
-        assertEquals(24, life.ageMonths)
+        assertEquals(30, life.ageMonths)
         assertEquals(0, life.minRewindAgeMonths)
 
-        // Advance past 5 years (14 semesters = 7 years = 84 months)
+        // Advance 10 more semesters (+60 mo -> 90 mo total)
         repeat(10) {
             life = SimulationEngine.advanceStep(life, godMode = false, seed = 100 + it).state
         }
-        assertEquals(84, life.ageMonths)
-        assertEquals(24, life.minRewindAgeMonths) // Strictly capped at 60 months back (84 - 60 = 24)
+        assertEquals(90, life.ageMonths)
+        assertEquals(30, life.minRewindAgeMonths) // Strictly capped at 60 months back (90 - 60 = 30)
         assertEquals("Monthly", TimeStepMode.MONTHLY.label)
         assertEquals("Per Semester", TimeStepMode.SEMESTER.label)
         assertEquals("Annually", TimeStepMode.ANNUM.label)
@@ -238,27 +238,60 @@ class LifeLoopEngineTest {
 
     @Test
     fun monthlyAgeLabelUsesFullMonthNames() {
-        assertEquals("Age 24, January", LifeState.formatAgeLabel(24 * 12 + 0, TimeStepMode.MONTHLY))
-        assertEquals("Age 24, June", LifeState.formatAgeLabel(24 * 12 + 5, TimeStepMode.MONTHLY))
-        assertEquals("Age 24, December", LifeState.formatAgeLabel(24 * 12 + 11, TimeStepMode.MONTHLY))
-        assertEquals("Age 24 (S1)", LifeState.formatAgeLabel(24 * 12 + 0, TimeStepMode.SEMESTER))
-        assertEquals("Age 24 (S2)", LifeState.formatAgeLabel(24 * 12 + 6, TimeStepMode.SEMESTER))
-        assertEquals("Age 24", LifeState.formatAgeLabel(24 * 12 + 3, TimeStepMode.ANNUM))
+        assertEquals("Year 24, January", LifeState.formatAgeLabel(24 * 12 + 0, TimeStepMode.MONTHLY))
+        assertEquals("Year 24, June", LifeState.formatAgeLabel(24 * 12 + 5, TimeStepMode.MONTHLY))
+        assertEquals("Year 24, December", LifeState.formatAgeLabel(24 * 12 + 11, TimeStepMode.MONTHLY))
+        assertEquals("Year 24, January (S1)", LifeState.formatAgeLabel(24 * 12 + 0, TimeStepMode.SEMESTER))
+        assertEquals("Year 24, July (S2)", LifeState.formatAgeLabel(24 * 12 + 6, TimeStepMode.SEMESTER))
+        assertEquals("Year 24", LifeState.formatAgeLabel(24 * 12 + 3, TimeStepMode.ANNUM))
+    }
+
+    @Test
+    fun yearZeroJumpsDirectlyToYearOneJanuaryInMonthlyAndSemesterModes() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        var monthly = SimulationEngine.createNewLife(
+            firstName = "Mina",
+            lastName = "Tan",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.MONTHLY,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.LUCKY),
+            seed = 1
+        )
+        assertEquals("Year 0, January", monthly.formattedAge())
+        assertEquals("Year 0, January", monthly.timeline.first().ageLabel)
+        monthly = SimulationEngine.advanceStep(monthly, godMode = true, seed = 2).state
+        assertEquals(12, monthly.ageMonths)
+        assertEquals("Year 1, January", monthly.formattedAge())
+        monthly = SimulationEngine.advanceStep(monthly, godMode = true, seed = 3).state
+        assertEquals(13, monthly.ageMonths)
+        assertEquals("Year 1, February", monthly.formattedAge())
+
+        var semester = monthly.copy(ageMonths = 0, timeStepMode = TimeStepMode.SEMESTER)
+        assertEquals("Year 0, January (S1)", semester.formattedAge())
+        semester = SimulationEngine.advanceStep(semester, godMode = true, seed = 4).state
+        assertEquals(12, semester.ageMonths)
+        assertEquals("Year 1, January (S1)", semester.formattedAge())
+        semester = SimulationEngine.advanceStep(semester, godMode = true, seed = 5).state
+        assertEquals(18, semester.ageMonths)
+        assertEquals("Year 1, July (S2)", semester.formattedAge())
     }
 
     @Test
     fun timelineGroupingOrdersChronologicallyAndMergesSameAgeEvents() {
         // Engine stores newest-first
         val timeline = listOf(
-            LifeEventEntry("e3", 24 * 12 + 2, "Age 24, 2m", EventCategory.CAREER, "Promotion", "Moved up."),
-            LifeEventEntry("e2", 24 * 12 + 2, "Age 24, 2m", EventCategory.HEALTH, "Flu", "Caught flu."),
-            LifeEventEntry("e1", 23 * 12 + 0, "Age 23", EventCategory.MILESTONE, "Graduated", "Finished college.")
+            LifeEventEntry("e3", 24 * 12 + 2, "Year 24, March", EventCategory.CAREER, "Promotion", "Moved up."),
+            LifeEventEntry("e2", 24 * 12 + 2, "Year 24, March", EventCategory.HEALTH, "Flu", "Caught flu."),
+            LifeEventEntry("e1", 23 * 12 + 0, "Year 23, January", EventCategory.MILESTONE, "Graduated", "Finished college.")
         )
         val groups = com.example.ui.screens.buildChronologicalAgeGroups(timeline, TimeStepMode.MONTHLY)
         assertEquals(2, groups.size)
-        assertEquals("Age 23, January", groups[0].headerLabel)
+        assertEquals("Year 23, January", groups[0].headerLabel)
         assertEquals(1, groups[0].events.size)
-        assertEquals("Age 24, March", groups[1].headerLabel)
+        assertEquals("Year 24, March", groups[1].headerLabel)
         assertEquals(2, groups[1].events.size)
         assertEquals("Flu", groups[1].events[0].title)
         assertEquals("Promotion", groups[1].events[1].title)

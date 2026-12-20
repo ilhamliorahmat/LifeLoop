@@ -2,7 +2,7 @@
 
 Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
 
-**Current Version:** `0.1.4.0 (Beta)`
+**Current Version:** `0.1.4.1 (Beta)`
 
 ## Features
 
@@ -31,6 +31,7 @@ During active early development, builds use the **`0.1.x.x (Beta)`** track. The 
 
 ### Recent Milestones
 
+- **`0.1.4.1 (Beta)`:** Switched game timeline clock labels from `Age X` to `Year X` across all modes (with full month names in Per Semester mode: `Year X, January (S1)` / `Year X, July (S2)`), kept `Age X` for NPC ages in Relationships, and snapped the first Age Up from Year 0 directly to `Year 1, January` in Monthly and Per Semester modes.
 - **`0.1.4.0 (Beta)`:** Added full school and campus choice (Elementary 6, Middle School 12, High School 15, University 48 mo, Grad School 24 mo) with Parents' Pick, transparent parental approval checks (GPA, closeness, generosity, scholarship, tuition gap), blocked retries for declined picks, post-enrollment dropout rules, dynamic GPA with Study Harder, 4% APR student loans with 10% auto-pay after graduation, college self-pay bypass, **Raised as Orphan** Character Creator toggle, and orphanage care lifecycle (mandatory until 16, optional until 22).
 - **`0.1.3.0 (Beta)`:** Added 7 complete 3-chapter Teenage Memory Stories (ages 13, 15, and 17, capped before college) and 7 new Keepsakes wired across career, university, workouts, aging, emigration, relationships, volunteering, and lottery/beach activities. Unified all 14 keepsakes into a single shared **Assets > Owned > Memories** category sharing 3 active slots with era labels.
 - **`0.1.2.1 (Beta)`:** Synced Home Menu and About dialog version labels to `BuildConfig.VERSION_NAME`, fixed Avatar Studio edits being discarded on return to Character Creator, and kept active-life snapshots so Time Machine allows chained 60-month rewinds (capped at 60 months per jump).

@@ -245,7 +245,7 @@ object SimulationEngine {
                 LifeEventEntry(
                     id = UUID.randomUUID().toString(),
                     ageMonths = startAgeMonths,
-                    ageLabel = "Age ${startAgeMonths / 12}",
+                    ageLabel = LifeState.formatAgeLabel(startAgeMonths, timeStepMode),
                     category = EventCategory.MILESTONE,
                     title = introTitle,
                     description = introDesc,
@@ -292,7 +292,14 @@ object SimulationEngine {
     ): SimulationResult {
         if (!state.isAlive) return SimulationResult(state, 0, SoundCue.WARNING)
         val r = Random(seed)
-        val stepMonths = state.timeStepMode.monthsPerStep
+        val stepMonths = if (
+            state.ageMonths < 12 &&
+            (state.timeStepMode == TimeStepMode.MONTHLY || state.timeStepMode == TimeStepMode.SEMESTER)
+        ) {
+            12 - state.ageMonths
+        } else {
+            state.timeStepMode.monthsPerStep
+        }
         val fractionOfYear = stepMonths / 12.0
         val newAgeMonths = state.ageMonths + stepMonths
         val oldYears = state.ageYears

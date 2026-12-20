@@ -297,9 +297,13 @@ data class LifeState(
             val years = ageMonths / 12
             val monthIndex = (ageMonths % 12).coerceIn(0, 11)
             return when (mode) {
-                TimeStepMode.ANNUM -> "Age $years"
-                TimeStepMode.SEMESTER -> if (monthIndex >= 6) "Age $years (S2)" else "Age $years (S1)"
-                TimeStepMode.MONTHLY -> "Age $years, ${MONTH_NAMES[monthIndex]}"
+                TimeStepMode.ANNUM -> "Year $years"
+                TimeStepMode.SEMESTER -> if (monthIndex >= 6) {
+                    "Year $years, ${MONTH_NAMES[monthIndex]} (S2)"
+                } else {
+                    "Year $years, ${MONTH_NAMES[monthIndex]} (S1)"
+                }
+                TimeStepMode.MONTHLY -> "Year $years, ${MONTH_NAMES[monthIndex]}"
             }
         }
     }
