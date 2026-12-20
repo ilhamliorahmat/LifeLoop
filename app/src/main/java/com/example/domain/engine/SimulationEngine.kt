@@ -97,6 +97,7 @@ object SimulationEngine {
         generation: Int = 1,
         parentLegacy: LifeState? = null,
         inheritedChild: RelationshipPerson? = null,
+        raisedAsOrphan: Boolean = false,
         seed: Int = Random.nextInt()
     ): LifeState {
         val r = Random(seed)
@@ -128,8 +129,9 @@ object SimulationEngine {
             )
         } ?: emptyList()
 
+        val startAsOrphan = inheritedChild == null && raisedAsOrphan
         val family = mutableListOf<RelationshipPerson>()
-        if (inheritedChild == null) {
+        if (inheritedChild == null && !startAsOrphan) {
             family.add(
                 RelationshipPerson(
                     id = UUID.randomUUID().toString(),
@@ -162,6 +164,17 @@ object SimulationEngine {
                     )
                 )
             }
+        } else if (startAsOrphan) {
+            family.add(
+                RelationshipPerson(
+                    id = UUID.randomUUID().toString(),
+                    name = "${SimulationCatalog.firstNamesFemale.random(r)} ${SimulationCatalog.lastNames.random(r)}",
+                    role = RelationRole.FRIEND,
+                    ageMonths = startAgeMonths,
+                    closeness = 70,
+                    generosity = 55
+                )
+            )
         } else {
             family.add(
                 RelationshipPerson(
@@ -193,7 +206,9 @@ object SimulationEngine {
         ).clamped()
 
         val introTitle = if (generation == 1) "A New Loop Begins" else "Generation $generation Begins"
-        val introDesc = if (generation == 1) {
+        val introDesc = if (generation == 1 && startAsOrphan) {
+            "Born in ${country.name} and raised in a local orphanage (mandatory care until age 16). Pace set to ${timeStepMode.label}."
+        } else if (generation == 1) {
             "Born in ${country.name} into a ${background.label.lowercase()} household. Pace set to ${timeStepMode.label}."
         } else {
             "You step into the legacy of ${parentLegacy?.fullName ?: "your family"} in ${country.name}. Pace set to ${timeStepMode.label}."
@@ -254,7 +269,16 @@ object SimulationEngine {
             },
             storyChapter = 0,
             completedStories = emptyList(),
-            inheritedKeepsakes = parentLegacy?.inheritedKeepsakes.orEmpty().distinct()
+            inheritedKeepsakes = parentLegacy?.inheritedKeepsakes.orEmpty().distinct(),
+            activeTeenStoryId = if (startAgeMonths < TeenageStories.MAX_TEEN_AGE_YEARS * 12) {
+                TeenageStories.pickRandomStoryId(r)
+            } else {
+                null
+            },
+            teenStoryChapter = 0,
+            completedTeenStories = emptyList(),
+            isOrphan = startAsOrphan,
+            inOrphanage = startAsOrphan
         )
         return initialState
     }
@@ -280,6 +304,9 @@ object SimulationEngine {
         val hasPedal = activeKeepsakes.contains(MemoryKeepsakeIds.SCUFFED_CHROME_PEDAL)
         val hasCrane = activeKeepsakes.contains(MemoryKeepsakeIds.FADED_ORIGAMI_CRANE)
         val hasTicket = activeKeepsakes.contains(MemoryKeepsakeIds.CHIPPED_STAGE_TICKET)
+        val hasTimecard = activeKeepsakes.contains(MemoryKeepsakeIds.STAMPED_TIMECARD)
+        val hasSweatband = activeKeepsakes.contains(MemoryKeepsakeIds.FRAYED_SWEATBAND)
+        val hasWrench = activeKeepsakes.contains(MemoryKeepsakeIds.OILED_SOCKET_WRENCH)
 
         val currentActiveStoryId = if (
             state.activeStoryId == null &&
@@ -291,12 +318,43 @@ object SimulationEngine {
         } else {
             state.activeStoryId
         }
+        val currentActiveTeenStoryId = if (
+            state.activeTeenStoryId == null &&
+            state.completedTeenStories.isEmpty() &&
+            state.startedAtAgeMonths < TeenageStories.MAX_TEEN_AGE_YEARS * 12 &&
+            newYears in TeenageStories.MIN_TEEN_AGE_YEARS..TeenageStories.MAX_TEEN_AGE_YEARS
+        ) {
+            TeenageStories.pickRandomStoryId(r)
+        } else {
+            state.activeTeenStoryId
+        }
 
         var stats = state.stats
         var skills = state.skills
         var money = state.money
         var education = state.education
         var major = state.universityMajor
+        var gpa = state.gpa
+        var currentSchoolName = state.currentSchoolName
+        var currentCampusTier = state.currentCampusTier
+        var enrolledProgramLevel = state.enrolledProgramLevel
+        var enrolledMajor = state.enrolledMajor
+        var enrolledMonthsRemaining = state.enrolledMonthsRemaining
+        var completedDegrees = state.completedDegrees
+        var studentLoanBalance = state.studentLoanBalance
+        var pendingSchoolStage = state.pendingSchoolStage
+        var parentsPickSchoolId = state.parentsPickSchoolId
+        var rejectedSchoolIds = state.rejectedSchoolIds
+        var collegeParentsPickCampusId = state.collegeParentsPickCampusId
+        var collegeParentsPickAgeYears = state.collegeParentsPickAgeYears
+        var rejectedCollegeCampusIds = state.rejectedCollegeCampusIds
+        var rejectedCollegeAgeYears = state.rejectedCollegeAgeYears
+        var isOrphan = state.isOrphan
+        var inOrphanage = state.inOrphanage
+        var orphanageOptionalCare = state.orphanageOptionalCare
+        var leftOrphanage = state.leftOrphanage
+        var droppedOutFromStage = state.droppedOutFromStage
+        var lastNetSalary = 0.0
         var career = state.currentCareer
         var highestCareer = state.highestCareerTitle
         var prisonMonths = max(0, state.prisonMonthsRemaining - stepMonths)
@@ -309,6 +367,12 @@ object SimulationEngine {
         var cue = SoundCue.AGE_UP
 
         val ageLabel = state.copy(ageMonths = newAgeMonths).formattedAge()
+
+        if (crossedBirthday && rejectedCollegeAgeYears != newYears) {
+            rejectedCollegeCampusIds = emptyList()
+            collegeParentsPickCampusId = null
+            collegeParentsPickAgeYears = -1
+        }
 
         // 1. Prison status handling
         if (state.prisonMonthsRemaining > 0 && prisonMonths == 0) {
@@ -325,46 +389,157 @@ object SimulationEngine {
             cue = SoundCue.MILESTONE
         }
 
-        // 2. Education progression when crossing birthdays
+        // 2. Education progression, GPA & timed college degrees
         if (prisonMonths == 0) {
-            if (newYears == 4 && education == EducationLevel.NONE) {
-                education = EducationLevel.PRESCHOOL
-                newEntries.add(milestone(newAgeMonths, ageLabel, "Started Preschool", "Your early curiosity begins to take shape."))
-                cue = SoundCue.MILESTONE
-            } else if (newYears == 6 && education.rank < EducationLevel.ELEMENTARY.rank) {
-                education = EducationLevel.ELEMENTARY
-                newEntries.add(milestone(newAgeMonths, ageLabel, "Entered Elementary School", "New classmates, new rivalries, and spelling bees await."))
-                cue = SoundCue.MILESTONE
-            } else if (newYears == 12 && education.rank < EducationLevel.HIGH_SCHOOL.rank) {
-                education = EducationLevel.HIGH_SCHOOL
-                newEntries.add(milestone(newAgeMonths, ageLabel, "Entered High School", "Clubs, exams, and teenage drama enter the picture."))
-                cue = SoundCue.MILESTONE
-            } else if (newYears == 18 && education == EducationLevel.HIGH_SCHOOL) {
-                newEntries.add(
-                    LifeEventEntry(
-                        id = UUID.randomUUID().toString(),
-                        ageMonths = newAgeMonths,
-                        ageLabel = ageLabel,
-                        category = EventCategory.MILESTONE,
-                        title = "Graduated High School",
-                        description = "Apply for University in Career, or jump straight into the workforce."
+            val isActivelyInPreCollege = education == EducationLevel.ELEMENTARY ||
+                education == EducationLevel.MIDDLE_SCHOOL ||
+                (education == EducationLevel.HIGH_SCHOOL && newYears < 18 && droppedOutFromStage == null)
+            val isActivelyInHigherEd = enrolledProgramLevel != null
+
+            if (crossedBirthday && (isActivelyInPreCollege || isActivelyInHigherEd)) {
+                val gpaTarget = (stats.smarts * 0.55 + stats.discipline * 0.45).roundToInt()
+                val gpaShift = ((gpaTarget - gpa) * 0.25).roundToInt().coerceIn(-6, 6)
+                gpa = (gpa + gpaShift + r.nextInt(-3, 4)).coerceIn(35, 100)
+
+                if (isActivelyInPreCollege && currentSchoolName != null) {
+                    val activeSchool = EducationSystem.allSchools.firstOrNull { it.name == currentSchoolName }
+                    if (activeSchool != null && (activeSchool.smartsBonus > 0 || activeSchool.charismaBonus > 0)) {
+                        stats = stats.copy(
+                            smarts = stats.smarts + activeSchool.smartsBonus,
+                            charisma = stats.charisma + activeSchool.charismaBonus
+                        ).clamped()
+                    }
+                }
+            }
+
+            if (enrolledProgramLevel != null) {
+                enrolledMonthsRemaining = max(0, enrolledMonthsRemaining - stepMonths)
+                if (enrolledMonthsRemaining == 0) {
+                    val gradStage = enrolledProgramLevel!!
+                    val gradCampus = EducationSystem.allSchools.firstOrNull { it.name == currentSchoolName }
+                    val degreeLabel = "${enrolledMajor ?: "General"} (${currentSchoolName ?: gradStage.label})"
+                    education = gradStage
+                    major = enrolledMajor
+                    completedDegrees = (completedDegrees + degreeLabel).distinct()
+                    stats = stats.copy(
+                        smarts = stats.smarts + (gradCampus?.smartsBonus ?: 8),
+                        charisma = stats.charisma + (gradCampus?.charismaBonus ?: 2),
+                        happiness = stats.happiness + 10
+                    ).clamped()
+                    newEntries.add(
+                        milestone(
+                            newAgeMonths,
+                            ageLabel,
+                            "Graduated ${gradStage.label}",
+                            "Earned your degree in $degreeLabel with GPA $gpa."
+                        )
                     )
-                )
-                cue = SoundCue.MILESTONE
+                    enrolledProgramLevel = null
+                    enrolledMajor = null
+                    tokensEarned += 1
+                    cue = SoundCue.MILESTONE
+                }
+            }
+
+            if (droppedOutFromStage == null && education != EducationLevel.DROPOUT) {
+                val hasParentsNow = state.livingParents.isNotEmpty()
+                if (newYears == 4 && education == EducationLevel.NONE) {
+                    education = EducationLevel.PRESCHOOL
+                    newEntries.add(milestone(newAgeMonths, ageLabel, "Started Preschool", "Your early curiosity begins to take shape."))
+                    cue = SoundCue.MILESTONE
+                } else if (newYears == 6 && education.rank < EducationLevel.ELEMENTARY.rank) {
+                    if (inOrphanage || !hasParentsNow) {
+                        val ward = EducationSystem.defaultPublicSchool(EducationLevel.ELEMENTARY)!!
+                        education = EducationLevel.ELEMENTARY
+                        currentSchoolName = ward.name
+                        currentCampusTier = ward.tier.name
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "Entered Elementary School", "Assigned to ${ward.name} by the orphanage."))
+                    } else if (bypassEvents) {
+                        val pick = EducationSystem.pickParentsPreferredSchool(EducationLevel.ELEMENTARY, state, r)
+                        education = EducationLevel.ELEMENTARY
+                        currentSchoolName = pick.name
+                        currentCampusTier = pick.tier.name
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "Entered Elementary School", "Enrolled at ${pick.name}."))
+                    } else {
+                        val pick = EducationSystem.pickParentsPreferredSchool(EducationLevel.ELEMENTARY, state, r)
+                        pendingSchoolStage = EducationLevel.ELEMENTARY
+                        parentsPickSchoolId = pick.id
+                        rejectedSchoolIds = emptyList()
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "Elementary School Choice", "Pick your Elementary school. Parents' pick: ${pick.name}."))
+                    }
+                    cue = SoundCue.MILESTONE
+                } else if (newYears == 12 && education.rank < EducationLevel.MIDDLE_SCHOOL.rank) {
+                    if (inOrphanage || !hasParentsNow) {
+                        val ward = EducationSystem.defaultPublicSchool(EducationLevel.MIDDLE_SCHOOL)!!
+                        education = EducationLevel.MIDDLE_SCHOOL
+                        currentSchoolName = ward.name
+                        currentCampusTier = ward.tier.name
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "Entered Middle School", "Assigned to ${ward.name} by the orphanage."))
+                    } else if (bypassEvents) {
+                        val pick = EducationSystem.pickParentsPreferredSchool(EducationLevel.MIDDLE_SCHOOL, state, r)
+                        education = EducationLevel.MIDDLE_SCHOOL
+                        currentSchoolName = pick.name
+                        currentCampusTier = pick.tier.name
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "Entered Middle School", "Enrolled at ${pick.name}."))
+                    } else {
+                        val pick = EducationSystem.pickParentsPreferredSchool(EducationLevel.MIDDLE_SCHOOL, state, r)
+                        pendingSchoolStage = EducationLevel.MIDDLE_SCHOOL
+                        parentsPickSchoolId = pick.id
+                        rejectedSchoolIds = emptyList()
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "Middle School Choice", "Pick your Middle School. Parents' pick: ${pick.name}."))
+                    }
+                    cue = SoundCue.MILESTONE
+                } else if (newYears == 15 && education.rank < EducationLevel.HIGH_SCHOOL.rank) {
+                    if (inOrphanage || !hasParentsNow) {
+                        val ward = EducationSystem.defaultPublicSchool(EducationLevel.HIGH_SCHOOL)!!
+                        education = EducationLevel.HIGH_SCHOOL
+                        currentSchoolName = ward.name
+                        currentCampusTier = ward.tier.name
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "Entered High School", "Assigned to ${ward.name} by the orphanage."))
+                    } else if (bypassEvents) {
+                        val pick = EducationSystem.pickParentsPreferredSchool(EducationLevel.HIGH_SCHOOL, state, r)
+                        education = EducationLevel.HIGH_SCHOOL
+                        currentSchoolName = pick.name
+                        currentCampusTier = pick.tier.name
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "Entered High School", "Enrolled at ${pick.name}."))
+                    } else {
+                        val pick = EducationSystem.pickParentsPreferredSchool(EducationLevel.HIGH_SCHOOL, state, r)
+                        pendingSchoolStage = EducationLevel.HIGH_SCHOOL
+                        parentsPickSchoolId = pick.id
+                        rejectedSchoolIds = emptyList()
+                        newEntries.add(milestone(newAgeMonths, ageLabel, "High School Choice", "Pick your High School. Parents' pick: ${pick.name}."))
+                    }
+                    cue = SoundCue.MILESTONE
+                } else if (newYears == 18 && education == EducationLevel.HIGH_SCHOOL) {
+                    newEntries.add(
+                        LifeEventEntry(
+                            id = UUID.randomUUID().toString(),
+                            ageMonths = newAgeMonths,
+                            ageLabel = ageLabel,
+                            category = EventCategory.MILESTONE,
+                            title = "Graduated High School",
+                            description = "Apply for University in Occupation, or jump straight into the workforce."
+                        )
+                    )
+                    cue = SoundCue.MILESTONE
+                }
             }
         }
 
         // 3. Salary, Taxes, Living Cost & Career Progression
         if (career != null && prisonMonths == 0) {
             val netSalary = career.salaryAnnual * (1.0 - state.country.taxRate) * fractionOfYear
+            lastNetSalary = netSalary
             money += netSalary
             val monthsNow = career.monthsInRole + stepMonths
-            val perfDelta = (if (state.traits.contains(LifeTrait.WORKAHOLIC)) 4 else 1) + r.nextInt(-3, 5)
+            val timecardPerfBonus = if (hasTimecard && crossedBirthday) 2 else 0
+            val perfDelta = (if (state.traits.contains(LifeTrait.WORKAHOLIC)) 4 else 1) + timecardPerfBonus + r.nextInt(-3, 5)
             val updatedPerf = (career.performance + perfDelta).coerceIn(10, 100)
             career = career.copy(monthsInRole = monthsNow, performance = updatedPerf)
 
             // Promotion check on anniversary
-            if (crossedBirthday && updatedPerf >= 80 && monthsNow >= 24) {
+            val minPromoMonths = if (hasTimecard) 21 else 24
+            if (crossedBirthday && updatedPerf >= 80 && monthsNow >= minPromoMonths) {
                 val promo = SimulationCatalog.nextPromotion(career)
                 if (promo != null && stats.smarts >= promo.minSmarts - 10) {
                     val localizedPromoSalary = localSalaryFromUsd(promo.salaryAnnual, state.country)
@@ -384,7 +559,8 @@ object SimulationEngine {
                         )
                     )
                 } else {
-                    val raise = (career.salaryAnnual * 0.05).roundToInt().toDouble()
+                    val raiseRate = if (hasTimecard) 0.07 else 0.05
+                    val raise = (career.salaryAnnual * raiseRate).roundToInt().toDouble()
                     career = career.copy(salaryAnnual = career.salaryAnnual + raise)
                     newEntries.add(
                         LifeEventEntry(
@@ -422,10 +598,14 @@ object SimulationEngine {
                     (asset.annualYieldRate + skillEdge + volatility) * fractionOfYear
                 }
                 AssetCategory.REAL_ESTATE -> (asset.annualYieldRate + (r.nextDouble() - 0.45) * 0.04) * fractionOfYear
-                AssetCategory.VEHICLE -> asset.annualYieldRate * fractionOfYear
+                AssetCategory.VEHICLE -> {
+                    val adjustedRate = if (hasWrench) (asset.annualYieldRate + 0.015).coerceAtMost(0.0) else asset.annualYieldRate
+                    adjustedRate * fractionOfYear
+                }
                 AssetCategory.COLLECTIBLE -> 0.03 * fractionOfYear
             }
-            money -= asset.annualUpkeep * fractionOfYear
+            val upkeepMult = if (hasWrench) 0.75 else 1.0
+            money -= asset.annualUpkeep * upkeepMult * fractionOfYear
             val newVal = (asset.value * (1.0 + drift)).coerceAtLeast(minAssetValue)
             asset.copy(value = newVal)
         }
@@ -461,7 +641,7 @@ object SimulationEngine {
             stats = stats.copy(
                 health = stats.health - totalHealthDrain + (if (newYears < 25) 1 else 0),
                 happiness = stats.happiness - prisonHappinessDrain + r.nextInt(-2, 3),
-                looks = stats.looks - (if (newYears > 55 && crossedBirthday) 1 else 0)
+                looks = stats.looks - (if (newYears > 55 && crossedBirthday && (!hasSweatband || newYears % 2 == 0)) 1 else 0)
             ).clamped()
         } else {
             stats = stats.copy(health = 100, happiness = max(stats.happiness, 95)).clamped()
@@ -513,18 +693,119 @@ object SimulationEngine {
             }
         }
 
-        // 7. Childhood Memory Story (ages 0 to 12, 1 per childhood) or Dynamic Branching Decision
-        val stateForStoryCheck = state.copy(activeStoryId = currentActiveStoryId)
+        // 6b. Student Loan Interest & Auto-Repayment
+        if (studentLoanBalance > 0.0) {
+            studentLoanBalance += studentLoanBalance * EducationSystem.STUDENT_LOAN_ANNUAL_RATE * fractionOfYear
+            if (lastNetSalary > 0.0 && enrolledProgramLevel == null && prisonMonths == 0) {
+                val autoPayment = (lastNetSalary * 0.10).coerceAtMost(studentLoanBalance).coerceAtMost(money.coerceAtLeast(0.0))
+                if (autoPayment > 0.0) {
+                    money -= autoPayment
+                    studentLoanBalance = (studentLoanBalance - autoPayment).coerceAtLeast(0.0)
+                }
+                if (studentLoanBalance < 1.0) {
+                    studentLoanBalance = 0.0
+                    newEntries.add(milestone(newAgeMonths, ageLabel, "Student Loan Paid Off", "You are officially debt-free!"))
+                    cue = SoundCue.MILESTONE
+                }
+            }
+        }
+
+        // 6c. Orphanage status checks (mandatory until 16, optional until 22)
+        val livingParentsNow = updatedRelationships.filter {
+            it.isAlive && (it.role == RelationRole.MOTHER || it.role == RelationRole.FATHER)
+        }
+        var orphanageDecision: PendingDecision? = null
+        if (!isOrphan && livingParentsNow.isEmpty() && state.startedAtAgeMonths < 18 * 12) {
+            isOrphan = true
+            if (newYears < EducationSystem.MANDATORY_ORPHANAGE_AGE) {
+                inOrphanage = true
+                orphanageOptionalCare = false
+                leftOrphanage = false
+                newEntries.add(
+                    milestone(
+                        newAgeMonths,
+                        ageLabel,
+                        "Placed in Orphanage",
+                        "With no living parents, you entered mandatory orphanage care until age 16."
+                    )
+                )
+                if (pendingSchoolStage != null) {
+                    val ward = EducationSystem.defaultPublicSchool(pendingSchoolStage!!)
+                    if (ward != null) {
+                        education = pendingSchoolStage!!
+                        currentSchoolName = ward.name
+                        currentCampusTier = ward.tier.name
+                    }
+                    pendingSchoolStage = null
+                    parentsPickSchoolId = null
+                    rejectedSchoolIds = emptyList()
+                }
+                cue = SoundCue.WARNING
+            } else if (newYears in EducationSystem.MANDATORY_ORPHANAGE_AGE until EducationSystem.MAX_ORPHANAGE_AGE && !inOrphanage && !leftOrphanage) {
+                if (bypassEvents) {
+                    inOrphanage = true
+                    orphanageOptionalCare = true
+                } else {
+                    orphanageDecision = PendingDecision(
+                        id = EducationSystem.DECISION_ORPHANAGE_LATE,
+                        category = EventCategory.MILESTONE,
+                        title = "No Living Parents Remaining",
+                        prompt = "You are past the mandatory care age (16), but still under 22. Would you like to enter orphanage care or live independently?",
+                        choices = listOf(
+                            DecisionChoice("enter", "Enter Orphanage Care", "Capped at age 22; assigned public school only."),
+                            DecisionChoice("independent", "Live Independently", "Step out on your own right now.")
+                        )
+                    )
+                }
+            }
+        }
+        if (newYears == EducationSystem.MANDATORY_ORPHANAGE_AGE && inOrphanage && !orphanageOptionalCare && !leftOrphanage) {
+            if (bypassEvents) {
+                orphanageOptionalCare = true
+            } else if (orphanageDecision == null) {
+                orphanageDecision = PendingDecision(
+                    id = EducationSystem.DECISION_ORPHANAGE_16,
+                    category = EventCategory.MILESTONE,
+                    title = "Turning 16 in the Orphanage",
+                    prompt = "Mandatory orphanage care ends at age 16. Do you want to stay until up to age 22, or leave now?",
+                    choices = listOf(
+                        DecisionChoice("stay", "Stay in Orphanage", "Safe housing until max age 22. You can leave anytime."),
+                        DecisionChoice("leave", "Leave Now", "Start living independently at age 16.")
+                    )
+                )
+            }
+        }
+        if (newYears >= EducationSystem.MAX_ORPHANAGE_AGE && inOrphanage) {
+            inOrphanage = false
+            orphanageOptionalCare = false
+            leftOrphanage = true
+            newEntries.add(
+                milestone(
+                    newAgeMonths,
+                    ageLabel,
+                    "Aged Out of Orphanage",
+                    "At age 22, optional orphanage care reached its cap and you stepped out on your own."
+                )
+            )
+            cue = SoundCue.MILESTONE
+        }
+
+        // 7. Orphanage Milestone, Childhood (0 to 12) or Teenage (13 to 17) Memory Story or Dynamic Branching Decision
+        val stateForStoryCheck = state.copy(
+            activeStoryId = currentActiveStoryId,
+            activeTeenStoryId = currentActiveTeenStoryId
+        )
         val pendingDecision = if (bypassEvents) {
             null
         } else if (state.pendingDecision == null && prisonMonths == 0) {
-            val dueStory = ChildhoodStories.dueChapter(stateForStoryCheck, newYears)
-            if (dueStory != null) {
-                ChildhoodStories.toPendingDecision(dueStory.first, dueStory.second)
-            } else if (r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f))) {
-                generateDecision(newYears, career, state.country, r)
-            } else {
-                null
+            val dueChildStory = ChildhoodStories.dueChapter(stateForStoryCheck, newYears)
+            val dueTeenStory = if (dueChildStory == null) TeenageStories.dueChapter(stateForStoryCheck, newYears) else null
+            when {
+                orphanageDecision != null -> orphanageDecision
+                dueChildStory != null -> ChildhoodStories.toPendingDecision(dueChildStory.first, dueChildStory.second)
+                dueTeenStory != null -> TeenageStories.toPendingDecision(dueTeenStory.first, dueTeenStory.second)
+                r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f)) -> generateDecision(newYears, career, state.country, r)
+                else -> null
             }
         } else {
             state.pendingDecision
@@ -635,7 +916,28 @@ object SimulationEngine {
             timeline = (newEntries + state.timeline).take(150),
             statHistory = updatedStatHistory,
             pendingDecision = if (isAlive && !bypassEvents) pendingDecision else null,
-            activeStoryId = currentActiveStoryId
+            activeStoryId = currentActiveStoryId,
+            activeTeenStoryId = currentActiveTeenStoryId,
+            gpa = gpa,
+            currentSchoolName = currentSchoolName,
+            currentCampusTier = currentCampusTier,
+            enrolledProgramLevel = enrolledProgramLevel,
+            enrolledMajor = enrolledMajor,
+            enrolledMonthsRemaining = enrolledMonthsRemaining,
+            completedDegrees = completedDegrees,
+            studentLoanBalance = studentLoanBalance,
+            pendingSchoolStage = if (isAlive) pendingSchoolStage else null,
+            parentsPickSchoolId = parentsPickSchoolId,
+            rejectedSchoolIds = rejectedSchoolIds,
+            collegeParentsPickCampusId = collegeParentsPickCampusId,
+            collegeParentsPickAgeYears = collegeParentsPickAgeYears,
+            rejectedCollegeCampusIds = rejectedCollegeCampusIds,
+            rejectedCollegeAgeYears = rejectedCollegeAgeYears,
+            isOrphan = isOrphan,
+            inOrphanage = inOrphanage,
+            orphanageOptionalCare = orphanageOptionalCare,
+            leftOrphanage = leftOrphanage,
+            droppedOutFromStage = droppedOutFromStage
         )
 
         return SimulationResult(updatedState, tokensEarned, cue)
@@ -695,6 +997,97 @@ object SimulationEngine {
                 tokensEarned = if (resolved.storyCompleted) 1 else 0,
                 soundCue = SoundCue.MILESTONE,
                 unlockedKeepsakeId = resolved.unlockedKeepsakeId
+            )
+        }
+
+        if (TeenageStories.isDecisionId(decision.id)) {
+            val resolved = TeenageStories.resolveChoice(
+                state = state,
+                decisionId = decision.id,
+                choiceId = choiceId,
+                knownKeepsakeIds = knownKeepsakeIds
+            ) ?: return SimulationResult(state.copy(pendingDecision = null), 0, SoundCue.TAP)
+
+            val entry = LifeEventEntry(
+                id = UUID.randomUUID().toString(),
+                ageMonths = state.ageMonths,
+                ageLabel = state.formattedAge(),
+                category = EventCategory.MILESTONE,
+                title = resolved.title,
+                description = resolved.outcomeText,
+                deltaSummary = resolved.deltaSummary
+            )
+            val newCompletedTeenStories = if (resolved.storyCompleted && state.activeTeenStoryId != null) {
+                (state.completedTeenStories + state.activeTeenStoryId).distinct()
+            } else {
+                state.completedTeenStories
+            }
+            val newInheritedKeepsakes = if (resolved.unlockedKeepsakeId != null) {
+                (state.inheritedKeepsakes + resolved.unlockedKeepsakeId).distinct()
+            } else {
+                state.inheritedKeepsakes
+            }
+            return SimulationResult(
+                state = state.copy(
+                    stats = resolved.stats,
+                    skills = resolved.skills,
+                    money = resolved.money,
+                    peakNetWorth = max(state.peakNetWorth, resolved.money + state.totalAssetValue),
+                    fame = resolved.fame,
+                    relationships = resolved.relationships,
+                    pendingDecision = null,
+                    activeTeenStoryId = if (resolved.storyCompleted) null else state.activeTeenStoryId,
+                    teenStoryChapter = if (resolved.storyCompleted) 3 else state.teenStoryChapter + 1,
+                    completedTeenStories = newCompletedTeenStories,
+                    inheritedKeepsakes = newInheritedKeepsakes,
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                tokensEarned = if (resolved.storyCompleted) 1 else 0,
+                soundCue = SoundCue.MILESTONE,
+                unlockedKeepsakeId = resolved.unlockedKeepsakeId
+            )
+        }
+
+        if (decision.id == EducationSystem.DECISION_ORPHANAGE_16) {
+            val stay = choiceId == "stay"
+            val entry = milestone(
+                state.ageMonths,
+                state.formattedAge(),
+                if (stay) "Stayed in Orphanage Care" else "Left Orphanage Care",
+                if (stay) "You chose to stay in optional care (capped at age 22). You can leave anytime from Occupation."
+                else "You stepped out of the orphanage at age 16 to build your own life."
+            )
+            return SimulationResult(
+                state = state.copy(
+                    pendingDecision = null,
+                    inOrphanage = stay,
+                    orphanageOptionalCare = stay,
+                    leftOrphanage = !stay,
+                    stats = state.stats.copy(happiness = state.stats.happiness + if (stay) 2 else 4).clamped(),
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                soundCue = SoundCue.MILESTONE
+            )
+        }
+
+        if (decision.id == EducationSystem.DECISION_ORPHANAGE_LATE) {
+            val enter = choiceId == "enter"
+            val entry = milestone(
+                state.ageMonths,
+                state.formattedAge(),
+                if (enter) "Entered Orphanage Care" else "Chose Independence",
+                if (enter) "You entered optional orphanage care (capped at age 22)."
+                else "You chose to live independently."
+            )
+            return SimulationResult(
+                state = state.copy(
+                    pendingDecision = null,
+                    inOrphanage = enter,
+                    orphanageOptionalCare = enter,
+                    leftOrphanage = !enter,
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                soundCue = SoundCue.MILESTONE
             )
         }
 
@@ -841,6 +1234,9 @@ object SimulationEngine {
         val hasCrane = activeKeepsakes.contains(MemoryKeepsakeIds.FADED_ORIGAMI_CRANE)
         val hasTicket = activeKeepsakes.contains(MemoryKeepsakeIds.CHIPPED_STAGE_TICKET)
         val hasKey = activeKeepsakes.contains(MemoryKeepsakeIds.BENT_BRASS_KEY)
+        val hasBoardingStub = activeKeepsakes.contains(MemoryKeepsakeIds.TORN_BOARDING_STUB)
+        val hasCassette = activeKeepsakes.contains(MemoryKeepsakeIds.SCRATCHED_CASSETTE)
+        val hasArcadeToken = activeKeepsakes.contains(MemoryKeepsakeIds.FADED_ARCADE_TOKEN)
 
         val r = Random(seed)
         var stats = state.stats
@@ -936,7 +1332,8 @@ object SimulationEngine {
             }
             ActivityAction.LOTTERY_TICKET -> {
                 cat = EventCategory.FINANCE
-                val luckyEdge = if (state.traits.contains(LifeTrait.LUCKY)) 0.05f else 0.015f
+                val luckyEdge = (if (state.traits.contains(LifeTrait.LUCKY)) 0.05f else 0.015f) + if (hasArcadeToken) 0.025f else 0f
+                val smallWinThreshold = if (hasArcadeToken) 0.30f else 0.22f
                 val roll = r.nextFloat()
                 when {
                     roll < luckyEdge -> {
@@ -949,7 +1346,7 @@ object SimulationEngine {
                         desc = "Every single number lined up!"
                         delta = "+${formatMoney(jackpot, state.country.currencySymbol)}, +1 Token"
                     }
-                    roll < 0.22f -> {
+                    roll < smallWinThreshold -> {
                         val win = localFxFromUsd(120.0, state.country)
                         money += win
                         title = "Small Scratch Win"
@@ -1015,19 +1412,22 @@ object SimulationEngine {
             }
             ActivityAction.VOLUNTEER -> {
                 cat = EventCategory.RELATIONSHIP
-                stats = stats.copy(karma = stats.karma + 12, happiness = stats.happiness + 8, charisma = stats.charisma + 2)
+                val karmaGain = 12 + if (hasCassette) 4 else 0
+                val happyGain = 8 + if (hasCassette) 4 else 0
+                stats = stats.copy(karma = stats.karma + karmaGain, happiness = stats.happiness + happyGain, charisma = stats.charisma + 2)
                 cue = SoundCue.MILESTONE
                 title = "Community Kitchen Shift"
                 desc = "Helped organize supplies for local families."
-                delta = "+12 Karma, +8 Happiness"
+                delta = "+$karmaGain Karma, +$happyGain Happiness"
             }
             ActivityAction.VACATION -> {
                 cat = EventCategory.HEALTH
-                stats = stats.copy(happiness = stats.happiness + 20, health = stats.health + 6)
+                val happyGain = 20 + if (hasBoardingStub) 8 else 0
+                stats = stats.copy(happiness = stats.happiness + happyGain, health = stats.health + 6)
                 cue = SoundCue.MILESTONE
                 title = "Coastal Escape"
                 desc = "Three days off-grid restored your spark."
-                delta = "+20 Happiness, +6 Health"
+                delta = "+$happyGain Happiness, +6 Health"
             }
             else -> {
                 cat = EventCategory.MINIGAME
@@ -1104,23 +1504,378 @@ object SimulationEngine {
         }
     }
 
-    fun enrollUniversity(state: LifeState, major: String, gradSchool: Boolean = false): SimulationResult {
-        val cost = localCostFromUsd(if (gradSchool) 18000.0 else 12000.0, state.country)
-        val scholarship = state.stats.smarts >= 80
-        val actualCost = if (scholarship) 0.0 else cost
-        if (state.money < actualCost) {
-            val entry = milestone(state.ageMonths, state.formattedAge(), "Tuition Shortfall", "Need ${formatMoney(actualCost, state.country.currencySymbol)} to enroll.")
-            return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+    fun selectPreCollegeSchool(
+        state: LifeState,
+        schoolId: String,
+        activeKeepsakes: Set<String> = emptySet(),
+        seed: Int = Random.nextInt()
+    ): SimulationResult {
+        val stage = state.pendingSchoolStage ?: return SimulationResult(state, soundCue = SoundCue.WARNING)
+        if (state.rejectedSchoolIds.contains(schoolId)) {
+            return SimulationResult(state, soundCue = SoundCue.WARNING)
         }
-        val nextLevel = if (gradSchool) EducationLevel.GRAD_SCHOOL else EducationLevel.UNIVERSITY
-        val desc = if (scholarship) "Awarded a merit scholarship for $major!" else "Enrolled in $major (${formatMoney(actualCost, state.country.currencySymbol)})."
-        val entry = milestone(state.ageMonths, state.formattedAge(), "${nextLevel.label} Enrolled", desc)
+        val chosen = EducationSystem.optionById(schoolId) ?: return SimulationResult(state, soundCue = SoundCue.WARNING)
+        if (chosen.stage != stage) return SimulationResult(state, soundCue = SoundCue.WARNING)
+
+        val livingParents = state.livingParents
+        if (livingParents.isEmpty() || state.inOrphanage) {
+            val ward = EducationSystem.defaultPublicSchool(stage) ?: chosen
+            val entry = milestone(state.ageMonths, state.formattedAge(), "Enrolled: ${ward.name}", "Assigned by the orphanage.")
+            return SimulationResult(
+                state = state.copy(
+                    education = stage,
+                    currentSchoolName = ward.name,
+                    currentCampusTier = ward.tier.name,
+                    pendingSchoolStage = null,
+                    parentsPickSchoolId = null,
+                    rejectedSchoolIds = emptyList(),
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                soundCue = SoundCue.MILESTONE
+            )
+        }
+
+        val parentsPick = EducationSystem.optionById(state.parentsPickSchoolId)
+            ?: EducationSystem.defaultPublicSchool(stage)!!
+        val hasScholarship = EducationSystem.hasMeritScholarship(state.stats.smarts, activeKeepsakes)
+        val breakdown = EducationSystem.computeApprovalBreakdown(state, chosen, parentsPick, hasScholarship)
+        val approved = breakdown.isParentsPick || Random(seed).nextInt(100) < breakdown.chancePercent
+
+        return if (approved) {
+            val note = if (breakdown.isParentsPick) {
+                "Enrolled in your parents' preferred school."
+            } else {
+                "Parents approved your choice (${breakdown.chancePercent}% approval chance)!"
+            }
+            val entry = milestone(state.ageMonths, state.formattedAge(), "Enrolled: ${chosen.name}", note)
+            SimulationResult(
+                state = state.copy(
+                    education = stage,
+                    currentSchoolName = chosen.name,
+                    currentCampusTier = chosen.tier.name,
+                    pendingSchoolStage = null,
+                    parentsPickSchoolId = null,
+                    rejectedSchoolIds = emptyList(),
+                    stats = state.stats.copy(happiness = state.stats.happiness + if (breakdown.isParentsPick) 2 else 5).clamped(),
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                soundCue = SoundCue.MILESTONE
+            )
+        } else {
+            val updatedRelationships = state.relationships.map { rel ->
+                if (rel.isAlive && (rel.role == RelationRole.MOTHER || rel.role == RelationRole.FATHER)) {
+                    rel.copy(closeness = (rel.closeness - 2).coerceAtLeast(5))
+                } else rel
+            }
+            val entry = LifeEventEntry(
+                id = UUID.randomUUID().toString(),
+                ageMonths = state.ageMonths,
+                ageLabel = state.formattedAge(),
+                category = EventCategory.MILESTONE,
+                title = "Parents Declined ${chosen.name}",
+                description = "Approval roll failed (${breakdown.chancePercent}% chance). Pick a different school for this year."
+            )
+            SimulationResult(
+                state = state.copy(
+                    rejectedSchoolIds = (state.rejectedSchoolIds + chosen.id).distinct(),
+                    relationships = updatedRelationships,
+                    stats = state.stats.copy(happiness = state.stats.happiness - 3).clamped(),
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                soundCue = SoundCue.WARNING
+            )
+        }
+    }
+
+    fun ensureCollegeParentsPick(
+        state: LifeState,
+        gradSchool: Boolean,
+        seed: Int = state.lifeId.hashCode() + state.ageYears * 31 + if (gradSchool) 7 else 0
+    ): SchoolOption {
+        val stage = if (gradSchool) EducationLevel.GRAD_SCHOOL else EducationLevel.UNIVERSITY
+        val existing = EducationSystem.optionById(state.collegeParentsPickCampusId)
+        if (existing != null && existing.stage == stage && state.collegeParentsPickAgeYears == state.ageYears) {
+            return existing
+        }
+        return EducationSystem.pickParentsPreferredSchool(stage, state, Random(seed))
+    }
+
+    fun campusNetTuitionLocal(
+        campus: SchoolOption,
+        country: CountryProfile,
+        smarts: Int,
+        activeKeepsakes: Set<String>
+    ): Pair<Double, Boolean> {
+        val scholarship = EducationSystem.hasMeritScholarship(smarts, activeKeepsakes)
+        if (scholarship) return 0.0 to true
+        val base = localCostFromUsd(campus.tuitionUsd, country)
+        val discounted = if (activeKeepsakes.contains(MemoryKeepsakeIds.LUCKY_EXAM_PENCIL)) {
+            roundForCurrency(base * 0.8, country)
+        } else base
+        return discounted to false
+    }
+
+    fun enrollHigherEducation(
+        state: LifeState,
+        campusId: String,
+        major: String,
+        gradSchool: Boolean = false,
+        funding: EnrollmentFunding,
+        activeKeepsakes: Set<String> = emptySet(),
+        seed: Int = Random.nextInt()
+    ): SimulationResult {
+        val stage = if (gradSchool) EducationLevel.GRAD_SCHOOL else EducationLevel.UNIVERSITY
+        val campus = EducationSystem.optionById(campusId)
+            ?: EducationSystem.optionsForStage(stage).first()
+        val (netTuition, hasScholarship) = campusNetTuitionLocal(campus, state.country, state.stats.smarts, activeKeepsakes)
+        val parentsPick = ensureCollegeParentsPick(state, gradSchool)
+        val sym = state.country.currencySymbol
+
+        val updatedRejected = if (state.rejectedCollegeAgeYears == state.ageYears) state.rejectedCollegeCampusIds else emptyList()
+
+        if (funding == EnrollmentFunding.PARENTS) {
+            if (state.livingParents.isEmpty()) {
+                val entry = milestone(state.ageMonths, state.formattedAge(), "No Parental Backing", "Use Self-Pay, Scholarship, or Student Loan instead.")
+                return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+            }
+            if (updatedRejected.contains(campus.id)) {
+                return SimulationResult(state, soundCue = SoundCue.WARNING)
+            }
+            val breakdown = EducationSystem.computeApprovalBreakdown(state, campus, parentsPick, hasScholarship)
+            val approved = breakdown.isParentsPick || Random(seed).nextInt(100) < breakdown.chancePercent
+            if (!approved) {
+                val updatedRelationships = state.relationships.map { rel ->
+                    if (rel.isAlive && (rel.role == RelationRole.MOTHER || rel.role == RelationRole.FATHER)) {
+                        rel.copy(closeness = (rel.closeness - 2).coerceAtLeast(5))
+                    } else rel
+                }
+                val entry = LifeEventEntry(
+                    id = UUID.randomUUID().toString(),
+                    ageMonths = state.ageMonths,
+                    ageLabel = state.formattedAge(),
+                    category = EventCategory.MILESTONE,
+                    title = "Parents Declined ${campus.name}",
+                    description = "Approval failed (${breakdown.chancePercent}%). Try another campus, Self-Pay, Scholarship, or Student Loan."
+                )
+                return SimulationResult(
+                    state = state.copy(
+                        collegeParentsPickCampusId = parentsPick.id,
+                        collegeParentsPickAgeYears = state.ageYears,
+                        rejectedCollegeCampusIds = (updatedRejected + campus.id).distinct(),
+                        rejectedCollegeAgeYears = state.ageYears,
+                        relationships = updatedRelationships,
+                        stats = state.stats.copy(happiness = state.stats.happiness - 3).clamped(),
+                        timeline = (listOf(entry) + state.timeline).take(150)
+                    ),
+                    soundCue = SoundCue.WARNING
+                )
+            }
+        }
+
+        val moneyAfter: Double
+        val loanAfter: Double
+        val fundingNote: String
+        when (funding) {
+            EnrollmentFunding.SCHOLARSHIP -> {
+                if (!hasScholarship) {
+                    val entry = milestone(state.ageMonths, state.formattedAge(), "Scholarship Unavailable", "Raise Smarts to qualify for a merit scholarship.")
+                    return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+                }
+                moneyAfter = state.money
+                loanAfter = state.studentLoanBalance
+                fundingNote = "Awarded full merit scholarship for $major at ${campus.name}!"
+            }
+            EnrollmentFunding.SELF_PAY -> {
+                if (state.money < netTuition) {
+                    val entry = milestone(state.ageMonths, state.formattedAge(), "Tuition Shortfall", "Need ${formatMoney(netTuition, sym)} to self-pay.")
+                    return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+                }
+                moneyAfter = state.money - netTuition
+                loanAfter = state.studentLoanBalance
+                fundingNote = "Self-paid ${formatMoney(netTuition, sym)} (no consent needed) for $major at ${campus.name}."
+            }
+            EnrollmentFunding.PARENTS -> {
+                moneyAfter = state.money
+                loanAfter = state.studentLoanBalance
+                fundingNote = if (campus.id == parentsPick.id) {
+                    "Parents covered tuition (${formatMoney(netTuition, sym)}) for their pick, ${campus.name}."
+                } else {
+                    "Parents approved and covered tuition (${formatMoney(netTuition, sym)}) for ${campus.name}."
+                }
+            }
+            EnrollmentFunding.STUDENT_LOAN -> {
+                moneyAfter = state.money
+                loanAfter = state.studentLoanBalance + netTuition
+                fundingNote = "Enrolled in $major at ${campus.name} with ${formatMoney(netTuition, sym)} student loan (4% APR)."
+            }
+            EnrollmentFunding.ORPHANAGE_WARD -> {
+                val entry = milestone(state.ageMonths, state.formattedAge(), "Use Loan or Self-Pay", "Orphanage care does not cover college tuition.")
+                return SimulationResult(state.copy(timeline = (listOf(entry) + state.timeline).take(150)), soundCue = SoundCue.WARNING)
+            }
+        }
+
+        val entry = milestone(state.ageMonths, state.formattedAge(), "${stage.label} Enrolled", fundingNote)
         return SimulationResult(
             state = state.copy(
-                money = state.money - actualCost,
-                education = nextLevel,
-                universityMajor = major,
-                stats = state.stats.copy(smarts = state.stats.smarts + 8, happiness = state.stats.happiness + 6).clamped(),
+                money = moneyAfter,
+                studentLoanBalance = loanAfter,
+                enrolledProgramLevel = stage,
+                enrolledMajor = major,
+                enrolledMonthsRemaining = campus.durationMonths,
+                currentSchoolName = campus.name,
+                currentCampusTier = campus.tier.name,
+                droppedOutFromStage = null,
+                collegeParentsPickCampusId = parentsPick.id,
+                collegeParentsPickAgeYears = state.ageYears,
+                rejectedCollegeCampusIds = emptyList(),
+                stats = state.stats.copy(smarts = state.stats.smarts + 2, happiness = state.stats.happiness + 6).clamped(),
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = SoundCue.MILESTONE
+        )
+    }
+
+    fun enrollUniversity(
+        state: LifeState,
+        major: String,
+        gradSchool: Boolean = false,
+        activeKeepsakes: Set<String> = emptySet()
+    ): SimulationResult {
+        val defaultCampusId = if (gradSchool) "grad_national" else "uni_national"
+        val funding = if (EducationSystem.hasMeritScholarship(state.stats.smarts, activeKeepsakes)) {
+            EnrollmentFunding.SCHOLARSHIP
+        } else {
+            EnrollmentFunding.SELF_PAY
+        }
+        return enrollHigherEducation(
+            state = state,
+            campusId = defaultCampusId,
+            major = major,
+            gradSchool = gradSchool,
+            funding = funding,
+            activeKeepsakes = activeKeepsakes
+        )
+    }
+
+    fun studyHarder(
+        state: LifeState,
+        activeKeepsakes: Set<String> = emptySet(),
+        seed: Int = Random.nextInt()
+    ): SimulationResult {
+        val isStudying = state.enrolledProgramLevel != null ||
+            state.education == EducationLevel.ELEMENTARY ||
+            state.education == EducationLevel.MIDDLE_SCHOOL ||
+            (state.education == EducationLevel.HIGH_SCHOOL && state.ageYears < 18 && state.droppedOutFromStage == null)
+        if (!state.isAlive || !isStudying) return SimulationResult(state, soundCue = SoundCue.WARNING)
+        val hasRadio = activeKeepsakes.contains(MemoryKeepsakeIds.BRASS_CRYSTAL_RADIO)
+        val gpaGain = Random(seed).nextInt(4, 8) + if (hasRadio) 2 else 0
+        val newGpa = (state.gpa + gpaGain).coerceIn(35, 100)
+        val entry = LifeEventEntry(
+            id = UUID.randomUUID().toString(),
+            ageMonths = state.ageMonths,
+            ageLabel = state.formattedAge(),
+            category = EventCategory.MILESTONE,
+            title = "Studied Harder",
+            description = "Put extra hours into homework and exam prep.",
+            deltaSummary = "+$gpaGain GPA (now $newGpa), +2 Smarts, +2 Discipline"
+        )
+        return SimulationResult(
+            state = state.copy(
+                gpa = newGpa,
+                stats = state.stats.copy(
+                    smarts = state.stats.smarts + 2,
+                    discipline = state.stats.discipline + 2,
+                    happiness = state.stats.happiness - 2
+                ).clamped(),
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = SoundCue.TAP
+        )
+    }
+
+    fun dropOutOfSchool(state: LifeState): SimulationResult {
+        if (!state.isAlive || state.pendingSchoolStage != null) return SimulationResult(state, soundCue = SoundCue.WARNING)
+        if (state.enrolledProgramLevel != null) {
+            val droppedLabel = state.enrolledProgramLevel!!.label
+            val entry = milestone(
+                state.ageMonths,
+                state.formattedAge(),
+                "Dropped Out of $droppedLabel",
+                "You withdrew from ${state.currentSchoolName ?: droppedLabel}. Any student loans remain active."
+            )
+            return SimulationResult(
+                state = state.copy(
+                    enrolledProgramLevel = null,
+                    enrolledMajor = null,
+                    enrolledMonthsRemaining = 0,
+                    stats = state.stats.copy(happiness = state.stats.happiness - 4).clamped(),
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                soundCue = SoundCue.WARNING
+            )
+        }
+        if (state.education == EducationLevel.HIGH_SCHOOL && state.ageYears >= 16 && state.droppedOutFromStage == null) {
+            val entry = milestone(
+                state.ageMonths,
+                state.formattedAge(),
+                "Dropped Out of High School",
+                "You left ${state.currentSchoolName ?: "High School"} early."
+            )
+            return SimulationResult(
+                state = state.copy(
+                    education = EducationLevel.DROPOUT,
+                    droppedOutFromStage = EducationLevel.HIGH_SCHOOL,
+                    currentSchoolName = null,
+                    stats = state.stats.copy(happiness = state.stats.happiness - 4).clamped(),
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                soundCue = SoundCue.WARNING
+            )
+        }
+        return SimulationResult(state, soundCue = SoundCue.WARNING)
+    }
+
+    fun leaveOrphanageEarly(state: LifeState): SimulationResult {
+        if (!state.inOrphanage || !state.orphanageOptionalCare || state.ageYears < EducationSystem.MANDATORY_ORPHANAGE_AGE) {
+            return SimulationResult(state, soundCue = SoundCue.WARNING)
+        }
+        val entry = milestone(
+            state.ageMonths,
+            state.formattedAge(),
+            "Left Orphanage Early",
+            "You moved out of optional orphanage care to live independently."
+        )
+        return SimulationResult(
+            state = state.copy(
+                inOrphanage = false,
+                orphanageOptionalCare = false,
+                leftOrphanage = true,
+                stats = state.stats.copy(happiness = state.stats.happiness + 4).clamped(),
+                timeline = (listOf(entry) + state.timeline).take(150)
+            ),
+            soundCue = SoundCue.MILESTONE
+        )
+    }
+
+    fun payOffStudentLoan(state: LifeState, amount: Double? = null): SimulationResult {
+        if (!state.isAlive || state.studentLoanBalance <= 0.0 || state.money <= 0.0) {
+            return SimulationResult(state, soundCue = SoundCue.WARNING)
+        }
+        val requested = amount ?: state.studentLoanBalance
+        val paid = requested.coerceAtMost(state.studentLoanBalance).coerceAtMost(state.money).coerceAtLeast(0.0)
+        if (paid <= 0.0) return SimulationResult(state, soundCue = SoundCue.WARNING)
+        val remaining = (state.studentLoanBalance - paid).let { if (it < 1.0) 0.0 else it }
+        val desc = if (remaining == 0.0) {
+            "Paid ${formatMoney(paid, state.country.currencySymbol)} and cleared your student loan!"
+        } else {
+            "Paid ${formatMoney(paid, state.country.currencySymbol)} toward your loan. Remaining: ${formatMoney(remaining, state.country.currencySymbol)}."
+        }
+        val entry = milestone(state.ageMonths, state.formattedAge(), "Student Loan Payment", desc)
+        return SimulationResult(
+            state = state.copy(
+                money = state.money - paid,
+                studentLoanBalance = remaining,
+                stats = state.stats.copy(happiness = state.stats.happiness + if (remaining == 0.0) 8 else 2).clamped(),
                 timeline = (listOf(entry) + state.timeline).take(150)
             ),
             soundCue = SoundCue.MILESTONE
@@ -1137,6 +1892,7 @@ object SimulationEngine {
         val person = state.relationships.firstOrNull { it.id == personId } ?: return SimulationResult(state)
         if (!person.isAlive) return SimulationResult(state, soundCue = SoundCue.WARNING)
         val hasBell = activeKeepsakes.contains(MemoryKeepsakeIds.WOVEN_COLLAR_BELL)
+        val hasCassette = activeKeepsakes.contains(MemoryKeepsakeIds.SCRATCHED_CASSETTE)
         val r = Random(seed)
         var money = state.money
         var stats = state.stats
@@ -1162,7 +1918,9 @@ object SimulationEngine {
                 msg = "Surprised ${person.name} with a thoughtful gift (+$gain closeness)."
             }
             "propose" -> {
-                if (person.closeness >= 70 && r.nextFloat() < 0.85f) {
+                val minCloseness = if (hasCassette) 60 else 70
+                val acceptChance = if (hasCassette) 1.0f else 0.85f
+                if (person.closeness >= minCloseness && r.nextFloat() < acceptChance) {
                     relationships = relationships.map { if (it.id == personId) it.copy(role = RelationRole.SPOUSE, closeness = 100) else it }
                     stats = stats.copy(happiness = stats.happiness + 20)
                     cue = SoundCue.MILESTONE
@@ -1299,10 +2057,20 @@ object SimulationEngine {
     fun emigrationMinNetWorthInCurrent(from: CountryProfile, destination: CountryProfile): Double =
         roundForCurrency(convertCurrency(emigrationMinNetWorthInDest(destination), destination, from), from)
 
-    fun emigrationCostInCurrent(from: CountryProfile, destination: CountryProfile): Double =
-        roundForCurrency(convertCurrency(annualCostOfLiving(destination) * 0.5, destination, from), from)
+    fun emigrationCostInCurrent(
+        from: CountryProfile,
+        destination: CountryProfile,
+        activeKeepsakes: Set<String> = emptySet()
+    ): Double {
+        val feeMult = if (activeKeepsakes.contains(MemoryKeepsakeIds.TORN_BOARDING_STUB)) 0.35 else 0.5
+        return roundForCurrency(convertCurrency(annualCostOfLiving(destination) * feeMult, destination, from), from)
+    }
 
-    fun emigrateToCountry(state: LifeState, destination: CountryProfile): SimulationResult {
+    fun emigrateToCountry(
+        state: LifeState,
+        destination: CountryProfile,
+        activeKeepsakes: Set<String> = emptySet()
+    ): SimulationResult {
         if (!state.isAlive || state.prisonMonthsRemaining > 0) {
             return SimulationResult(state, soundCue = SoundCue.WARNING)
         }
@@ -1316,7 +2084,7 @@ object SimulationEngine {
 
         val minNetWorthDest = emigrationMinNetWorthInDest(destination)
         val currentNetWorthInDest = convertCurrency(state.netWorth, state.country, destination)
-        val relocationFee = emigrationCostInCurrent(state.country, destination)
+        val relocationFee = emigrationCostInCurrent(state.country, destination, activeKeepsakes)
 
         if (currentNetWorthInDest < minNetWorthDest) {
             val reqText = formatMoney(emigrationMinNetWorthInCurrent(state.country, destination), state.country.currencySymbol)
@@ -1352,7 +2120,10 @@ object SimulationEngine {
                 annualUpkeep = roundForCurrency(convertCurrency(asset.annualUpkeep, oldCountry, destination), destination)
             )
         }
-        val convertedNetWorth = convertedMoney + convertedAssets.sumOf { it.value }
+        val convertedLoan = if (state.studentLoanBalance > 0.0) {
+            roundForCurrency(convertCurrency(state.studentLoanBalance, oldCountry, destination), destination)
+        } else 0.0
+        val convertedNetWorth = convertedMoney + convertedAssets.sumOf { it.value } - convertedLoan
         val convertedPeak = max(
             roundForCurrency(convertCurrency(state.peakNetWorth, oldCountry, destination), destination),
             convertedNetWorth
@@ -1373,6 +2144,7 @@ object SimulationEngine {
                 country = destination,
                 money = convertedMoney,
                 assets = convertedAssets,
+                studentLoanBalance = convertedLoan,
                 peakNetWorth = convertedPeak,
                 currentCareer = null,
                 stats = state.stats.copy(happiness = state.stats.happiness + 4).clamped(),

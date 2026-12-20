@@ -359,7 +359,11 @@ class LifeLoopEngineTest {
     @Test
     fun allSevenChildhoodStoriesHaveThreeChaptersFinishingByAgeTwelve() {
         assertEquals(7, ChildhoodStories.all.size)
-        assertEquals(7, MemoryKeepsakeCatalog.all.size)
+        assertEquals(7, TeenageStories.all.size)
+        assertEquals(14, MemoryKeepsakeCatalog.all.size)
+        assertEquals(7, MemoryKeepsakeCatalog.all.count { it.era == MemoryEra.CHILDHOOD })
+        assertEquals(7, MemoryKeepsakeCatalog.all.count { it.era == MemoryEra.TEENAGE })
+        assertEquals(3, MemoryKeepsakeCatalog.MAX_ACTIVE_SLOTS)
         ChildhoodStories.all.forEach { story ->
             assertEquals("Story ${story.id} must have 3 chapters", 3, story.chapters.size)
             assertNotNull(MemoryKeepsakeCatalog.byId(story.keepsakeId))
@@ -522,5 +526,424 @@ class LifeLoopEngineTest {
         )
         assertEquals(base.inheritedKeepsakes, child.inheritedKeepsakes)
         assertNull("Inherited adult child should not roll a childhood story", child.activeStoryId)
+        assertNull("Inherited adult child should not roll a teenage story", child.activeTeenStoryId)
+    }
+
+    @Test
+    fun allSevenTeenageStoriesHaveThreeChaptersFinishingBeforeCollege() {
+        assertEquals(7, TeenageStories.all.size)
+        TeenageStories.all.forEach { story ->
+            assertEquals("Teen story ${story.id} must have 3 chapters", 3, story.chapters.size)
+            val keepsake = MemoryKeepsakeCatalog.byId(story.keepsakeId)
+            assertNotNull(keepsake)
+            assertEquals(MemoryEra.TEENAGE, keepsake!!.era)
+            story.chapters.forEachIndexed { idx, ch ->
+                assertEquals(idx, ch.index)
+                assertTrue(
+                    "Chapter ${ch.title} minAgeYears must be in 13..17",
+                    ch.minAgeYears in TeenageStories.MIN_TEEN_AGE_YEARS..TeenageStories.MAX_TEEN_AGE_YEARS
+                )
+                assertTrue("Chapter ${ch.title} must have choices", ch.choices.size >= 2)
+            }
+        }
+    }
+
+    @Test
+    fun ageZeroToEighteenCompletesOneChildhoodAndOneTeenStoryWithoutDuplicates() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        var life = SimulationEngine.createNewLife(
+            firstName = "Kenji",
+            lastName = "Mori",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = 123
+        )
+        assertNotNull("Fresh life must roll 1 childhood story", life.activeStoryId)
+        assertNotNull("Fresh life must roll 1 teenage story", life.activeTeenStoryId)
+        val expectedChildStoryId = life.activeStoryId!!
+        val expectedTeenStoryId = life.activeTeenStoryId!!
+        val expectedChildKeepsake = ChildhoodStories.storyById(expectedChildStoryId)!!.keepsakeId
+        val expectedTeenKeepsake = TeenageStories.storyById(expectedTeenStoryId)!!.keepsakeId
+
+        val unlockedIds = mutableListOf<String>()
+        var childChapters = 0
+        var teenChapters = 0
+
+        repeat(19) { step ->
+            val advanced = SimulationEngine.advanceStep(life, godMode = true, seed = 400 + step)
+            life = advanced.state
+            val pending = life.pendingDecision
+            if (pending != null) {
+                when {
+                    ChildhoodStories.isDecisionId(pending.id) -> {
+                        assertTrue("Childhood chapter must occur by age 12", life.ageYears <= 12)
+                        childChapters += 1
+                    }
+                    TeenageStories.isDecisionId(pending.id) -> {
+                        assertTrue("Teenage chapter must occur in ages 13..17", life.ageYears in 13..17)
+                        teenChapters += 1
+                    }
+                }
+                val resolved = SimulationEngine.resolveDecision(
+                    state = life,
+                    choiceId = pending.choices.last().id,
+                    seed = 500 + step
+                )
+                life = resolved.state
+                resolved.unlockedKeepsakeId?.let { unlockedIds.add(it) }
+            }
+        }
+
+        assertEquals(3, childChapters)
+        assertEquals(3, teenChapters)
+        assertEquals(listOf(expectedChildStoryId), life.completedStories)
+        assertEquals(listOf(expectedTeenStoryId), life.completedTeenStories)
+        assertEquals(listOf(expectedChildKeepsake, expectedTeenKeepsake), unlockedIds)
+        assertTrue(life.inheritedKeepsakes.containsAll(listOf(expectedChildKeepsake, expectedTeenKeepsake)))
+        assertNull(life.activeStoryId)
+        assertNull(life.activeTeenStoryId)
+
+        // Duplicate global unlock check for teenage keepsake
+        val replayStory = TeenageStories.storyById(expectedTeenStoryId)!!
+        val replay = SimulationEngine.createNewLife(
+            firstName = "Sora",
+            lastName = "Mori",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.RESILIENT),
+            seed = 124
+        ).copy(
+            ageMonths = 17 * 12,
+            activeTeenStoryId = expectedTeenStoryId,
+            teenStoryChapter = 2,
+            pendingDecision = TeenageStories.toPendingDecision(
+                replayStory,
+                replayStory.chapters[2]
+            )
+        )
+        val replayResolved = SimulationEngine.resolveDecision(
+            state = replay,
+            choiceId = replay.pendingDecision!!.choices.first().id,
+            knownKeepsakeIds = setOf(expectedTeenKeepsake)
+        )
+        assertNull("Already owned teen keepsake must not duplicate", replayResolved.unlockedKeepsakeId)
+        assertTrue(replayResolved.state.timeline.first().description.contains("already in your Collectibles"))
+    }
+
+    @Test
+    fun teenageKeepsakeEffectsApplyAcrossSystemsWithoutChangingColGate() {
+        val id = SimulationCatalog.countries.first { it.code == "ID" }
+        val jp = SimulationCatalog.countries.first { it.code == "JP" }
+        val barista = SimulationCatalog.careerTemplates.first { it.id == "barista" }
+        val vehicle = AssetItem("veh_1", "Reliable Hatchback", AssetCategory.VEHICLE, 100_000_000.0, -0.08, 10_000_000.0)
+        val partner = RelationshipPerson("p1", "Ken", RelationRole.PARTNER, 25 * 12, closeness = 62, generosity = 70)
+
+        val base = SimulationEngine.createNewLife(
+            firstName = "Ayu",
+            lastName = "Pratama",
+            gender = Gender.FEMALE,
+            country = id,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.RESILIENT),
+            seed = 55
+        ).copy(
+            ageMonths = 25 * 12,
+            money = 1_000_000_000.0,
+            stats = RpgStats(health = 70, happiness = 50, smarts = 72, looks = 60, strength = 50, charisma = 50, karma = 50, discipline = 50),
+            currentCareer = barista.copy(salaryAnnual = 100_000_000.0, performance = 90, monthsInRole = 12),
+            assets = listOf(vehicle),
+            relationships = listOf(partner)
+        )
+
+        // 1. LUCKY_EXAM_PENCIL: scholarship at Smarts 70+ (vs 80+) and 20% off tuition when below threshold
+        val plainUni = SimulationEngine.enrollUniversity(base, "Computer Science", gradSchool = false)
+        val pencilUni = SimulationEngine.enrollUniversity(
+            base,
+            "Computer Science",
+            gradSchool = false,
+            activeKeepsakes = setOf(MemoryKeepsakeIds.LUCKY_EXAM_PENCIL)
+        )
+        assertTrue("Without pencil Smarts 72 should pay tuition", plainUni.state.money < base.money)
+        assertEquals("With pencil Smarts 72 should earn full scholarship", base.money, pencilUni.state.money, 0.01)
+
+        val lowSmarts = base.copy(stats = base.stats.copy(smarts = 60))
+        val plainTuition = base.money - SimulationEngine.enrollUniversity(lowSmarts, "History").state.money
+        val pencilTuition = base.money - SimulationEngine.enrollUniversity(
+            lowSmarts,
+            "History",
+            activeKeepsakes = setOf(MemoryKeepsakeIds.LUCKY_EXAM_PENCIL)
+        ).state.money
+        assertEquals(plainTuition * 0.8, pencilTuition, 100.0)
+
+        // 2. TORN_BOARDING_STUB: 30% cheaper emigration fee (0.35x vs 0.5x), 3x COL wealth gate unchanged, +8 vacation happiness
+        val minGatePlain = SimulationEngine.emigrationMinNetWorthInDest(jp)
+        assertEquals(SimulationEngine.annualCostOfLiving(jp) * 3.0, minGatePlain, 1.0)
+        val feePlain = SimulationEngine.emigrationCostInCurrent(id, jp)
+        val feeStub = SimulationEngine.emigrationCostInCurrent(id, jp, setOf(MemoryKeepsakeIds.TORN_BOARDING_STUB))
+        assertTrue("Boarding stub must reduce relocation fee", feeStub < feePlain)
+        val movedPlain = SimulationEngine.emigrateToCountry(base, jp)
+        val movedStub = SimulationEngine.emigrateToCountry(base, jp, setOf(MemoryKeepsakeIds.TORN_BOARDING_STUB))
+        assertTrue("Boarding stub must leave more cash after relocation", movedStub.state.money > movedPlain.state.money)
+        val vacPlain = SimulationEngine.performActivity(base, ActivityAction.VACATION, seed = 3)
+        val vacStub = SimulationEngine.performActivity(base, ActivityAction.VACATION, seed = 3, activeKeepsakes = setOf(MemoryKeepsakeIds.TORN_BOARDING_STUB))
+        assertEquals(vacPlain.state.stats.happiness + 8, vacStub.state.stats.happiness)
+
+        // 3. SCRATCHED_CASSETTE: propose at closeness 60 with 100% acceptance, +4 volunteer karma & happiness
+        val propPlain = SimulationEngine.interactRelationship(base, "p1", "propose", seed = 7)
+        val propCassette = SimulationEngine.interactRelationship(base, "p1", "propose", seed = 7, activeKeepsakes = setOf(MemoryKeepsakeIds.SCRATCHED_CASSETTE))
+        assertEquals(RelationRole.PARTNER, propPlain.state.relationships.first { it.id == "p1" }.role)
+        assertEquals(RelationRole.SPOUSE, propCassette.state.relationships.first { it.id == "p1" }.role)
+        val volPlain = SimulationEngine.performActivity(base, ActivityAction.VOLUNTEER, seed = 7)
+        val volCassette = SimulationEngine.performActivity(base, ActivityAction.VOLUNTEER, seed = 7, activeKeepsakes = setOf(MemoryKeepsakeIds.SCRATCHED_CASSETTE))
+        assertEquals(volPlain.state.stats.karma + 4, volCassette.state.stats.karma)
+        assertEquals(volPlain.state.stats.happiness + 4, volCassette.state.stats.happiness)
+
+        // 4. STAMPED_TIMECARD: +2 annual perf and 7% merit raise (vs 5%), plus 21-month promo check
+        val stepPlain = SimulationEngine.advanceStep(base, godMode = true, seed = 42, bypassEvents = true)
+        val stepTimecard = SimulationEngine.advanceStep(
+            base,
+            godMode = true,
+            seed = 42,
+            bypassEvents = true,
+            activeKeepsakes = setOf(MemoryKeepsakeIds.STAMPED_TIMECARD)
+        )
+        assertEquals(stepPlain.state.currentCareer!!.performance + 2, stepTimecard.state.currentCareer!!.performance)
+        assertTrue(stepTimecard.state.currentCareer!!.salaryAnnual > stepPlain.state.currentCareer!!.salaryAnnual)
+
+        // 5. OILED_SOCKET_WRENCH: 25% lower upkeep and slower vehicle depreciation
+        val wrenchStep = SimulationEngine.advanceStep(
+            base,
+            godMode = true,
+            seed = 42,
+            bypassEvents = true,
+            activeKeepsakes = setOf(MemoryKeepsakeIds.OILED_SOCKET_WRENCH)
+        )
+        assertTrue(wrenchStep.state.assets.first().value > stepPlain.state.assets.first().value)
+        assertTrue(wrenchStep.state.money > stepPlain.state.money)
+
+        // 6. FRAYED_SWEATBAND: looks decay after 55 skipped on odd ages
+        val age56 = base.copy(ageMonths = 56 * 12) // advances to 57 (odd)
+        val looksPlain57 = SimulationEngine.advanceStep(age56, godMode = false, seed = 10, bypassEvents = true).state.stats.looks
+        val looksBand57 = SimulationEngine.advanceStep(
+            age56,
+            godMode = false,
+            seed = 10,
+            bypassEvents = true,
+            activeKeepsakes = setOf(MemoryKeepsakeIds.FRAYED_SWEATBAND)
+        ).state.stats.looks
+        assertEquals(looksPlain57 + 1, looksBand57)
+
+        // 7. FADED_ARCADE_TOKEN: increases lottery win rate across many seeds
+        val plainWins = (1..200).count { seed ->
+            SimulationEngine.performActivity(base, ActivityAction.LOTTERY_TICKET, seed = seed).state.money > base.money
+        }
+        val tokenWins = (1..200).count { seed ->
+            SimulationEngine.performActivity(
+                base,
+                ActivityAction.LOTTERY_TICKET,
+                seed = seed,
+                activeKeepsakes = setOf(MemoryKeepsakeIds.FADED_ARCADE_TOKEN)
+            ).state.money > base.money
+        }
+        assertTrue("Expected more lottery wins with Faded Arcade Token ($tokenWins vs $plainWins)", tokenWins > plainWins)
+    }
+
+    @Test
+    fun schoolChoiceApprovalRetryBlockAndPostEnrollmentDropoutRules() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        var life = SimulationEngine.createNewLife(
+            firstName = "Noah",
+            lastName = "Chen",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = 10
+        ).copy(
+            ageMonths = 14 * 12,
+            education = EducationLevel.MIDDLE_SCHOOL,
+            gpa = 48,
+            relationships = listOf(
+                RelationshipPerson("m1", "Mei Chen", RelationRole.MOTHER, 40 * 12, closeness = 35, generosity = 30),
+                RelationshipPerson("f1", "David Chen", RelationRole.FATHER, 42 * 12, closeness = 35, generosity = 30)
+            )
+        )
+
+        // Advance to age 15 -> triggers High School selection with Parents' Pick
+        life = SimulationEngine.advanceStep(life, godMode = true, seed = 1).state
+        assertEquals(EducationLevel.HIGH_SCHOOL, life.pendingSchoolStage)
+        val parentsPickId = life.parentsPickSchoolId!!
+        val privateHs = EducationSystem.highSchools.first { it.id == "hs_private" }
+        val publicHs = EducationSystem.highSchools.first { it.id == "hs_public" }
+
+        // Cannot drop out while still in school selection (no gap year!)
+        val blockedDrop = SimulationEngine.dropOutOfSchool(life)
+        assertEquals(EducationLevel.MIDDLE_SCHOOL, blockedDrop.state.education)
+        assertEquals(EducationLevel.HIGH_SCHOOL, blockedDrop.state.pendingSchoolStage)
+
+        // Approval breakdown responds to GPA, closeness, generosity, scholarship, and cost gap
+        val lowChance = EducationSystem.computeApprovalBreakdown(life, privateHs, publicHs, hasScholarship = false)
+        val boostedLife = life.copy(
+            gpa = 95,
+            relationships = life.relationships.map { it.copy(closeness = 95, generosity = 90) }
+        )
+        val highChance = EducationSystem.computeApprovalBreakdown(boostedLife, privateHs, publicHs, hasScholarship = true)
+        assertTrue("Better stats and scholarship must raise approval (${highChance.chancePercent} vs ${lowChance.chancePercent})", highChance.chancePercent > lowChance.chancePercent)
+        assertEquals(100, EducationSystem.computeApprovalBreakdown(life, publicHs, publicHs, hasScholarship = false).chancePercent)
+
+        // Force rejection of hs_private and verify it is blocked from re-picking
+        val rejected = (0..50).map { s -> SimulationEngine.selectPreCollegeSchool(life, privateHs.id, seed = s).state }
+            .firstOrNull { it.rejectedSchoolIds.contains(privateHs.id) }
+        assertNotNull("Expected low-approval private pick to fail at least one seed", rejected)
+        val retrySame = SimulationEngine.selectPreCollegeSchool(rejected!!, privateHs.id, seed = 0)
+        assertEquals(EducationLevel.HIGH_SCHOOL, retrySame.state.pendingSchoolStage)
+
+        // Picking Parents' Pick is guaranteed approved
+        val accepted = SimulationEngine.selectPreCollegeSchool(rejected, parentsPickId, seed = 0).state
+        assertNull(accepted.pendingSchoolStage)
+        assertEquals(EducationLevel.HIGH_SCHOOL, accepted.education)
+
+        // Dropout IS allowed after accepted & enrolled in High School at age 16+
+        val at16 = accepted.copy(ageMonths = 16 * 12)
+        val dropped = SimulationEngine.dropOutOfSchool(at16).state
+        assertEquals(EducationLevel.DROPOUT, dropped.education)
+        assertEquals(EducationLevel.HIGH_SCHOOL, dropped.droppedOutFromStage)
+    }
+
+    @Test
+    fun collegeSelfPayBypassTimedDegreesStudentLoansAndOrphanageLifecycle() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val jp = SimulationCatalog.countries.first { it.code == "JP" }
+        val barista = SimulationCatalog.careerTemplates.first { it.id == "barista" }
+
+        // Orphan starts with no living parents and mandatory care until age 16
+        var orphan = SimulationEngine.createNewLife(
+            firstName = "Hana",
+            lastName = "Kuro",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.RESILIENT),
+            raisedAsOrphan = true,
+            seed = 21
+        )
+        assertTrue(orphan.isOrphan)
+        assertTrue(orphan.inOrphanage)
+        assertTrue(orphan.livingParents.isEmpty())
+
+        // Age 6 -> auto-assigned ward/public elementary with NO pending choice
+        orphan = orphan.copy(ageMonths = 5 * 12)
+        orphan = SimulationEngine.advanceStep(orphan, godMode = true, seed = 2).state
+        assertEquals(EducationLevel.ELEMENTARY, orphan.education)
+        assertNull(orphan.pendingSchoolStage)
+        assertEquals("Neighborhood Public Elementary", orphan.currentSchoolName)
+
+        // Age 16 -> triggers stay-or-leave decision
+        orphan = orphan.copy(ageMonths = 15 * 12, education = EducationLevel.HIGH_SCHOOL, pendingDecision = null)
+        orphan = SimulationEngine.advanceStep(orphan, godMode = true, seed = 3).state
+        assertEquals(EducationSystem.DECISION_ORPHANAGE_16, orphan.pendingDecision?.id)
+
+        // Choose stay -> optional care until 22
+        orphan = SimulationEngine.resolveDecision(orphan, "stay").state
+        assertTrue(orphan.inOrphanage)
+        assertTrue(orphan.orphanageOptionalCare)
+
+        // Self-pay college bypasses parental consent even for an orphan
+        val richOrphan = orphan.copy(ageMonths = 18 * 12, money = 50_000.0, stats = orphan.stats.copy(smarts = 60))
+        val selfPaid = SimulationEngine.enrollHigherEducation(
+            state = richOrphan,
+            campusId = "uni_elite",
+            major = "Computer Science",
+            gradSchool = false,
+            funding = EnrollmentFunding.SELF_PAY
+        ).state
+        assertEquals(EducationLevel.UNIVERSITY, selfPaid.enrolledProgramLevel)
+        assertEquals(48, selfPaid.enrolledMonthsRemaining)
+        assertEquals(24_000.0, selfPaid.money, 0.01)
+
+        // Student loan enrollment (4% APR), timed graduation, net worth deduction, and emigration FX conversion
+        val loaned = SimulationEngine.enrollHigherEducation(
+            state = orphan.copy(ageMonths = 18 * 12, money = 0.0, stats = orphan.stats.copy(smarts = 60)),
+            campusId = "uni_national",
+            major = "Finance & Economics",
+            gradSchool = false,
+            funding = EnrollmentFunding.STUDENT_LOAN
+        ).state
+        assertEquals(12_000.0, loaned.studentLoanBalance, 0.01)
+        assertEquals(-12_000.0, loaned.netWorth, 0.01)
+
+        // Advance 4 years -> ages out of orphanage at 22 and graduates University!
+        var progressing = loaned
+        repeat(4) { step ->
+            progressing = SimulationEngine.advanceStep(progressing, godMode = true, seed = 30 + step, bypassEvents = true).state
+        }
+        assertEquals(22, progressing.ageYears)
+        assertFalse("Orphanage care must cap at age 22", progressing.inOrphanage)
+        assertTrue(progressing.leftOrphanage)
+        assertEquals(EducationLevel.UNIVERSITY, progressing.education)
+        assertNull(progressing.enrolledProgramLevel)
+        assertTrue(progressing.completedDegrees.any { it.contains("Finance & Economics") })
+        assertTrue("Student loan accrues interest", progressing.studentLoanBalance > 12_000.0)
+
+        // Auto-repayment runs when employed and loan converts on emigration
+        val working = progressing.copy(currentCareer = barista.copy(salaryAnnual = 40_000.0), money = 20_000.0)
+        val afterPay = SimulationEngine.advanceStep(working, godMode = true, seed = 40, bypassEvents = true).state
+        assertTrue("Expected auto-repayment to lower loan balance", afterPay.studentLoanBalance < working.studentLoanBalance * 1.04)
+        val emigrated = SimulationEngine.emigrateToCountry(afterPay.copy(money = 200_000.0), jp).state
+        assertTrue("Loan must convert to JPY on emigration", emigrated.studentLoanBalance > afterPay.studentLoanBalance * 100.0)
+
+        // Grad School preserves undergrad degree in completedDegrees
+        val grad = SimulationEngine.enrollHigherEducation(
+            state = working.copy(money = 50_000.0, stats = working.stats.copy(smarts = 60)),
+            campusId = "grad_state",
+            major = "Law & Policy",
+            gradSchool = true,
+            funding = EnrollmentFunding.SELF_PAY
+        ).state
+        var gradDone = grad
+        repeat(2) { step ->
+            gradDone = SimulationEngine.advanceStep(gradDone, godMode = true, seed = 60 + step, bypassEvents = true).state
+        }
+        assertEquals(EducationLevel.GRAD_SCHOOL, gradDone.education)
+        assertEquals(2, gradDone.completedDegrees.size)
+
+        // Early manual exit from optional orphanage care (ages 16..21)
+        val earlyOut = SimulationEngine.leaveOrphanageEarly(orphan).state
+        assertFalse(earlyOut.inOrphanage)
+        assertTrue(earlyOut.leftOrphanage)
+
+        // Losing both parents between ages 16 and 21 offers optional orphanage entry
+        val teenWithParents = SimulationEngine.createNewLife(
+            firstName = "Sam",
+            lastName = "Lee",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.LUCKY),
+            seed = 90
+        ).copy(
+            ageMonths = 17 * 12,
+            relationships = listOf(
+                RelationshipPerson("m2", "Ana Lee", RelationRole.MOTHER, 90 * 12, 80, 60, isAlive = false),
+                RelationshipPerson("f2", "Ben Lee", RelationRole.FATHER, 90 * 12, 80, 60, isAlive = false)
+            )
+        )
+        val lateOrphanStep = SimulationEngine.advanceStep(teenWithParents, godMode = true, seed = 91).state
+        assertEquals(EducationSystem.DECISION_ORPHANAGE_LATE, lateOrphanStep.pendingDecision?.id)
     }
 }

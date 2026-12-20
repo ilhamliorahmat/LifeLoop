@@ -216,7 +216,7 @@ fun AssetsScreen(
 
                 item(key = "memories_hint") {
                     Text(
-                        text = "Unsellable childhood keepsakes saved to your global Collectibles. Inherited with 0% tax. Max 3 active at once.",
+                        text = "Unsellable childhood and teenage keepsakes saved to your global Collectibles. Inherited with 0% tax. Max 3 active across all 14 memories.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -231,7 +231,7 @@ fun AssetsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "No memories earned yet. Complete a childhood story (Ages 0 to 12) to unlock a keepsake.",
+                                text = "No memories earned yet. Complete a childhood (Ages 0 to 12) or teenage (Ages 13 to 17) story to unlock a keepsake.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp)
@@ -279,7 +279,7 @@ fun AssetsScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "${keepsake.storyTitle} · 0% Tax · Unsellable",
+                                        text = "${keepsake.era.label} · ${keepsake.storyTitle} · 0% Tax · Unsellable",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -347,7 +347,7 @@ fun AssetsScreen(
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "From ${keepsake.storyTitle} (Ages 0 to 12)",
+                                    text = "${keepsake.era.label} · From ${keepsake.storyTitle} (${keepsake.era.ageRangeLabel})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

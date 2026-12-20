@@ -176,7 +176,7 @@ private fun LifeLoopRoot(
                     }
                     navController.navigate(Routes.AVATAR_STUDIO)
                 },
-                onStartLife = { first, last, gender, country, bg, mode, avatar, traits ->
+                onStartLife = { first, last, gender, country, bg, mode, avatar, traits, raisedAsOrphan ->
                     val parentForRun = creatorParentLegacy
                     val childForRun = creatorInheritedChild
                     viewModel.startNewLife(
@@ -190,6 +190,7 @@ private fun LifeLoopRoot(
                         traits = traits,
                         parentLegacy = parentForRun,
                         inheritedChild = childForRun,
+                        raisedAsOrphan = raisedAsOrphan,
                         onReady = {
                             creatorParentLegacy = null
                             creatorInheritedChild = null
@@ -371,10 +372,17 @@ private fun LifeLoopRoot(
                                             )
                                             MainTab.CAREER -> OccupationScreen(
                                                 life = currentLife,
+                                                wallet = uiState.wallet,
                                                 allCareersUnlocked = uiState.wallet.allCareersUnlocked,
                                                 onApplyJob = { role -> viewModel.applyForCareer(role) },
                                                 onQuitJob = { viewModel.quitJob() },
-                                                onEnrollUniversity = { major, grad -> viewModel.enrollUniversity(major, grad) }
+                                                onEnrollHigherEd = { campusId, major, grad, funding ->
+                                                    viewModel.enrollHigherEducation(campusId, major, grad, funding)
+                                                },
+                                                onStudyHarder = { viewModel.studyHarder() },
+                                                onDropOut = { viewModel.dropOutOfSchool() },
+                                                onLeaveOrphanage = { viewModel.leaveOrphanageEarly() },
+                                                onPayOffLoan = { viewModel.payOffStudentLoan() }
                                             )
                                             MainTab.ASSETS -> AssetsScreen(
                                                 life = currentLife,
@@ -425,7 +433,7 @@ private fun LifeLoopRoot(
                                         activeTab = if (activeTab == tab) MainTab.LIFE else tab
                                     },
                                     onAgeUp = { viewModel.ageUp() },
-                                    canAgeUp = currentLife.isAlive && currentLife.pendingDecision == null,
+                                    canAgeUp = currentLife.isAlive && currentLife.pendingDecision == null && currentLife.pendingSchoolStage == null,
                                     onClickStats = {
                                         activeTab = if (activeTab == MainTab.STATS) MainTab.LIFE else MainTab.STATS
                                     },
@@ -451,6 +459,14 @@ private fun LifeLoopRoot(
                         onToggleGodMode = { viewModel.cheatToggleFlag(godMode = it) },
                         onToggleAllCareers = { viewModel.cheatToggleFlag(allCareers = it) },
                         onToggleBypassEvents = { viewModel.cheatToggleFlag(bypassEvents = it) }
+                    )
+                }
+
+                if (currentLife.isAlive && currentLife.pendingSchoolStage != null) {
+                    PreCollegeSchoolPickerDialog(
+                        life = currentLife,
+                        activeKeepsakes = uiState.wallet.activeKeepsakes.toSet(),
+                        onSelectSchool = { schoolId -> viewModel.selectPreCollegeSchool(schoolId) }
                     )
                 }
             }

@@ -120,6 +120,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         traits: List<LifeTrait>,
         parentLegacy: LifeState? = null,
         inheritedChild: RelationshipPerson? = null,
+        raisedAsOrphan: Boolean = false,
         onReady: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -135,7 +136,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 traits = traits,
                 generation = gen,
                 parentLegacy = parentLegacy,
-                inheritedChild = inheritedChild
+                inheritedChild = inheritedChild,
+                raisedAsOrphan = raisedAsOrphan
             )
             repo.saveLifeState(newLife, recordSnapshot = true)
             emitCue(SoundCue.MILESTONE)
@@ -214,7 +216,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun emigrate(destination: CountryProfile) {
         val current = uiState.value.life ?: return
         viewModelScope.launch {
-            val result = SimulationEngine.emigrateToCountry(current, destination)
+            val result = SimulationEngine.emigrateToCountry(
+                state = current,
+                destination = destination,
+                activeKeepsakes = uiState.value.wallet.activeKeepsakes.toSet()
+            )
             repo.saveLifeState(result.state, recordSnapshot = true)
             emitCue(result.soundCue)
             result.state.timeline.firstOrNull()?.let {
@@ -233,10 +239,94 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectPreCollegeSchool(schoolId: String) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = SimulationEngine.selectPreCollegeSchool(
+                state = current,
+                schoolId = schoolId,
+                activeKeepsakes = uiState.value.wallet.activeKeepsakes.toSet()
+            )
+            repo.saveLifeState(result.state, recordSnapshot = true)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
+    fun enrollHigherEducation(
+        campusId: String,
+        major: String,
+        gradSchool: Boolean = false,
+        funding: EnrollmentFunding
+    ) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = SimulationEngine.enrollHigherEducation(
+                state = current,
+                campusId = campusId,
+                major = major,
+                gradSchool = gradSchool,
+                funding = funding,
+                activeKeepsakes = uiState.value.wallet.activeKeepsakes.toSet()
+            )
+            repo.saveLifeState(result.state, recordSnapshot = true)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
     fun enrollUniversity(major: String, gradSchool: Boolean = false) {
         val current = uiState.value.life ?: return
         viewModelScope.launch {
-            val result = SimulationEngine.enrollUniversity(current, major, gradSchool)
+            val result = SimulationEngine.enrollUniversity(
+                state = current,
+                major = major,
+                gradSchool = gradSchool,
+                activeKeepsakes = uiState.value.wallet.activeKeepsakes.toSet()
+            )
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun studyHarder() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = SimulationEngine.studyHarder(
+                state = current,
+                activeKeepsakes = uiState.value.wallet.activeKeepsakes.toSet()
+            )
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.deltaSummary.ifBlank { it.description } }
+        }
+    }
+
+    fun dropOutOfSchool() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = SimulationEngine.dropOutOfSchool(current)
+            repo.saveLifeState(result.state, recordSnapshot = true)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun leaveOrphanageEarly() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = SimulationEngine.leaveOrphanageEarly(current)
+            repo.saveLifeState(result.state, recordSnapshot = true)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun payOffStudentLoan() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = SimulationEngine.payOffStudentLoan(current)
             repo.saveLifeState(result.state, recordSnapshot = false)
             emitCue(result.soundCue)
             result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
@@ -366,9 +456,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             if (outcome.tokenReward > 0) repo.addTokens(outcome.tokenReward)
 
+            val arcadeBonusHappiness = if (
+                outcome != BeachTileOutcome.EMPTY_SAND &&
+                wallet.activeKeepsakes.contains(MemoryKeepsakeIds.FADED_ARCADE_TOKEN)
+            ) 2 else 0
             val newStats = life.stats.copy(
                 health = life.stats.health + outcome.healthDelta,
-                happiness = life.stats.happiness + outcome.happinessDelta
+                happiness = life.stats.happiness + outcome.happinessDelta + arcadeBonusHappiness
             ).clamped()
             val localReward = if (outcome.cashReward > 0.0) SimulationEngine.localFxFromUsd(outcome.cashReward, life.country) else 0.0
             val newMoney = life.money + localReward
@@ -410,14 +504,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun completeWorkoutSession(totalHealthGain: Int, totalStrengthGain: Int, totalLooksGain: Int) {
         val life = uiState.value.life ?: return
+        val hasSweatband = uiState.value.wallet.activeKeepsakes.contains(MemoryKeepsakeIds.FRAYED_SWEATBAND)
+        val finalHealthGain = totalHealthGain + if (hasSweatband) 2 else 0
+        val finalStrengthGain = totalStrengthGain + if (hasSweatband) 2 else 0
+        val finalLooksGain = totalLooksGain + if (hasSweatband) 2 else 0
+        val finalAthleticsGain = if (hasSweatband) 4 else 3
         viewModelScope.launch {
             val newStats = life.stats.copy(
-                health = life.stats.health + totalHealthGain,
-                strength = life.stats.strength + totalStrengthGain,
-                looks = life.stats.looks + totalLooksGain,
+                health = life.stats.health + finalHealthGain,
+                strength = life.stats.strength + finalStrengthGain,
+                looks = life.stats.looks + finalLooksGain,
                 happiness = life.stats.happiness + 5
             ).clamped()
-            val newSkills = life.skills.copy(athletics = life.skills.athletics + 3).clamped()
+            val newSkills = life.skills.copy(athletics = life.skills.athletics + finalAthleticsGain).clamped()
             val entry = LifeEventEntry(
                 id = java.util.UUID.randomUUID().toString(),
                 ageMonths = life.ageMonths,
@@ -425,7 +524,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 category = EventCategory.MINIGAME,
                 title = "Gym Workout Complete",
                 description = "Pushed through a structured training set.",
-                deltaSummary = "+$totalHealthGain Health, +$totalStrengthGain Strength, +$totalLooksGain Looks"
+                deltaSummary = "+$finalHealthGain Health, +$finalStrengthGain Strength, +$finalLooksGain Looks"
             )
             val gymCost = SimulationEngine.localActivityCost(ActivityAction.WORKOUT_MINIGAME, life.country)
             repo.saveLifeState(

@@ -39,10 +39,19 @@ enum class EducationLevel(val label: String, val rank: Int) {
     NONE("None", 0),
     PRESCHOOL("Preschool", 1),
     ELEMENTARY("Elementary School", 2),
-    HIGH_SCHOOL("High School", 3),
-    UNIVERSITY("University", 4),
-    GRAD_SCHOOL("Graduate School", 5),
+    MIDDLE_SCHOOL("Middle School", 3),
+    HIGH_SCHOOL("High School", 4),
+    UNIVERSITY("University", 5),
+    GRAD_SCHOOL("Graduate School", 6),
     DROPOUT("Left School", 2)
+}
+
+enum class EnrollmentFunding(val label: String) {
+    SCHOLARSHIP("Scholarship"),
+    SELF_PAY("Self-Pay"),
+    PARENTS("Parents' Funding"),
+    STUDENT_LOAN("Student Loan"),
+    ORPHANAGE_WARD("Orphanage Ward")
 }
 
 enum class EventCategory(val label: String) {
@@ -243,14 +252,38 @@ data class LifeState(
     val activeStoryId: String? = null,
     val storyChapter: Int = 0,
     val completedStories: List<String> = emptyList(),
-    val inheritedKeepsakes: List<String> = emptyList()
+    val inheritedKeepsakes: List<String> = emptyList(),
+    val activeTeenStoryId: String? = null,
+    val teenStoryChapter: Int = 0,
+    val completedTeenStories: List<String> = emptyList(),
+    val currentSchoolName: String? = null,
+    val currentCampusTier: String? = null,
+    val enrolledProgramLevel: EducationLevel? = null,
+    val enrolledMajor: String? = null,
+    val enrolledMonthsRemaining: Int = 0,
+    val completedDegrees: List<String> = emptyList(),
+    val studentLoanBalance: Double = 0.0,
+    val pendingSchoolStage: EducationLevel? = null,
+    val parentsPickSchoolId: String? = null,
+    val rejectedSchoolIds: List<String> = emptyList(),
+    val collegeParentsPickCampusId: String? = null,
+    val collegeParentsPickAgeYears: Int = -1,
+    val rejectedCollegeCampusIds: List<String> = emptyList(),
+    val rejectedCollegeAgeYears: Int = -1,
+    val isOrphan: Boolean = false,
+    val inOrphanage: Boolean = false,
+    val orphanageOptionalCare: Boolean = false,
+    val leftOrphanage: Boolean = false,
+    val droppedOutFromStage: EducationLevel? = null
 ) {
     val fullName: String get() = "$firstName $lastName"
     val ageYears: Int get() = ageMonths / 12
     val remainingMonths: Int get() = ageMonths % 12
     val totalAssetValue: Double get() = assets.sumOf { it.value }
-    val netWorth: Double get() = money + totalAssetValue
+    val netWorth: Double get() = money + totalAssetValue - studentLoanBalance
     val minRewindAgeMonths: Int get() = maxOf(startedAtAgeMonths, ageMonths - 60)
+    val livingParents: List<RelationshipPerson>
+        get() = relationships.filter { it.isAlive && (it.role == RelationRole.MOTHER || it.role == RelationRole.FATHER) }
 
     fun formattedAge(): String = formatAgeLabel(ageMonths, timeStepMode)
 

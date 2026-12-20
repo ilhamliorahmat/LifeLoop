@@ -32,7 +32,8 @@ data class CreatorDraft(
     val background: BackgroundTier,
     val timeStepMode: TimeStepMode,
     val avatar: AvatarConfig,
-    val traits: List<LifeTrait>
+    val traits: List<LifeTrait>,
+    val raisedAsOrphan: Boolean = false
 ) {
     companion object {
         fun initial(
@@ -78,7 +79,8 @@ fun CharacterCreatorScreen(
         background: BackgroundTier,
         timeStepMode: TimeStepMode,
         avatar: AvatarConfig,
-        traits: List<LifeTrait>
+        traits: List<LifeTrait>,
+        raisedAsOrphan: Boolean
     ) -> Unit
 ) {
     val isNextGen = parentLegacy != null
@@ -358,6 +360,36 @@ fun CharacterCreatorScreen(
                         )
                     }
                 }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (draft.raisedAsOrphan) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Raised as Orphan", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Start in mandatory orphanage care until age 16 (optional stay until 22). No parent school pick or backing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = draft.raisedAsOrphan,
+                            onCheckedChange = { onDraftChange(draft.copy(raisedAsOrphan = it)) },
+                            modifier = Modifier.testTag("raised_as_orphan_switch")
+                        )
+                    }
+                }
             }
 
             // Traits
@@ -415,7 +447,8 @@ fun CharacterCreatorScreen(
                         background,
                         timeStepMode,
                         avatar,
-                        traits
+                        traits,
+                        if (isNextGen) false else draft.raisedAsOrphan
                     )
                 },
                 modifier = Modifier

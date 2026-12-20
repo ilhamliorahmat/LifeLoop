@@ -229,7 +229,7 @@ fun ActivitiesScreen(
                     )
                     destinations.forEach { dest ->
                         val minNetWorthLocal = SimulationEngine.emigrationMinNetWorthInCurrent(life.country, dest)
-                        val feeLocal = SimulationEngine.emigrationCostInCurrent(life.country, dest)
+                        val feeLocal = SimulationEngine.emigrationCostInCurrent(life.country, dest, wallet.activeKeepsakes.toSet())
                         val minNetWorthDest = SimulationEngine.emigrationMinNetWorthInDest(dest)
                         val meetsWealth = SimulationEngine.convertCurrency(life.netWorth, life.country, dest) >= minNetWorthDest
                         val meetsCash = life.money >= feeLocal
