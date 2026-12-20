@@ -355,4 +355,172 @@ class LifeLoopEngineTest {
         assertEquals(8_500_000.0, moved.state.money, 5_000.0)
         assertEquals(900_000.0, moved.state.assets.first().value, 1_000.0)
     }
+
+    @Test
+    fun allSevenChildhoodStoriesHaveThreeChaptersFinishingByAgeTwelve() {
+        assertEquals(7, ChildhoodStories.all.size)
+        assertEquals(7, MemoryKeepsakeCatalog.all.size)
+        ChildhoodStories.all.forEach { story ->
+            assertEquals("Story ${story.id} must have 3 chapters", 3, story.chapters.size)
+            assertNotNull(MemoryKeepsakeCatalog.byId(story.keepsakeId))
+            story.chapters.forEachIndexed { idx, ch ->
+                assertEquals(idx, ch.index)
+                assertTrue("Chapter ${ch.title} minAgeYears must be <= 12", ch.minAgeYears <= ChildhoodStories.MAX_CHILDHOOD_AGE_YEARS)
+                assertTrue("Chapter ${ch.title} must have choices", ch.choices.size >= 2)
+            }
+        }
+    }
+
+    @Test
+    fun childhoodRunsExactlyOneRandomStoryAndGuaranteesKeepsakeWithoutDuplicates() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        var life = SimulationEngine.createNewLife(
+            firstName = "Lina",
+            lastName = "Sato",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = 77
+        )
+        assertNotNull("Fresh childhood must receive 1 randomly picked story", life.activeStoryId)
+        val assignedStoryId = life.activeStoryId!!
+        val expectedKeepsakeId = ChildhoodStories.storyById(assignedStoryId)!!.keepsakeId
+
+        var earnedKeepsakeId: String? = null
+        var chaptersSeen = 0
+        repeat(13) { step ->
+            val advanced = SimulationEngine.advanceStep(life, godMode = true, seed = 200 + step)
+            life = advanced.state
+            val pending = life.pendingDecision
+            if (pending != null) {
+                val isStory = ChildhoodStories.isDecisionId(pending.id)
+                if (isStory) {
+                    assertTrue("Story chapters must resolve by age 12", life.ageYears <= 12)
+                    chaptersSeen += 1
+                }
+                val resolved = SimulationEngine.resolveDecision(
+                    state = life,
+                    choiceId = pending.choices.last().id, // pick alternate choice every time to confirm guaranteed unlock
+                    seed = 300 + step
+                )
+                life = resolved.state
+                if (resolved.unlockedKeepsakeId != null) {
+                    earnedKeepsakeId = resolved.unlockedKeepsakeId
+                }
+            }
+        }
+        assertEquals(3, chaptersSeen)
+        assertEquals(expectedKeepsakeId, earnedKeepsakeId)
+        assertEquals(listOf(assignedStoryId), life.completedStories)
+        assertTrue(life.inheritedKeepsakes.contains(expectedKeepsakeId))
+        assertNull(life.activeStoryId)
+
+        // Replaying the same story when already owned globally must NOT grant a duplicate item
+        val replayLife = SimulationEngine.createNewLife(
+            firstName = "Tariq",
+            lastName = "Sato",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.RESILIENT),
+            seed = 88
+        ).copy(
+            ageMonths = 11 * 12,
+            activeStoryId = assignedStoryId,
+            storyChapter = 2,
+            pendingDecision = ChildhoodStories.toPendingDecision(
+                ChildhoodStories.storyById(assignedStoryId)!!,
+                ChildhoodStories.storyById(assignedStoryId)!!.chapters[2]
+            )
+        )
+        val replayResolved = SimulationEngine.resolveDecision(
+            state = replayLife,
+            choiceId = replayLife.pendingDecision!!.choices.first().id,
+            knownKeepsakeIds = setOf(expectedKeepsakeId)
+        )
+        assertNull("Already owned keepsake must not emit a duplicate unlock", replayResolved.unlockedKeepsakeId)
+        assertTrue(replayResolved.state.timeline.first().description.contains("already in your Collectibles"))
+    }
+
+    @Test
+    fun memoryKeepsakeEffectsAndZeroTaxInheritanceAndEmigrationImmunity() {
+        val id = SimulationCatalog.countries.first { it.code == "ID" }
+        val jp = SimulationCatalog.countries.first { it.code == "JP" }
+        val base = SimulationEngine.createNewLife(
+            firstName = "Nadia",
+            lastName = "Kusuma",
+            gender = Gender.FEMALE,
+            country = id,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.WORKAHOLIC),
+            seed = 12
+        ).copy(
+            ageMonths = 25 * 12,
+            money = 1_000_000_000.0,
+            stats = RpgStats(health = 50, happiness = 50, smarts = 50, looks = 50, strength = 50, charisma = 50, karma = 50, discipline = 50),
+            skills = SkillSet(coding = 10, finance = 10, athletics = 10, arts = 10, persuasion = 10, streetSmarts = 10),
+            activeIllnesses = listOf("Seasonal Flu"),
+            inheritedKeepsakes = listOf(MemoryKeepsakeIds.BRASS_CRYSTAL_RADIO, MemoryKeepsakeIds.RED_PENCIL_LEDGER)
+        )
+
+        // Brass Crystal Radio + Red Pencil Ledger on Library Study
+        val plainStudy = SimulationEngine.performActivity(base, ActivityAction.LIBRARY_STUDY, seed = 1)
+        val boostedStudy = SimulationEngine.performActivity(
+            base,
+            ActivityAction.LIBRARY_STUDY,
+            seed = 1,
+            activeKeepsakes = setOf(MemoryKeepsakeIds.BRASS_CRYSTAL_RADIO, MemoryKeepsakeIds.RED_PENCIL_LEDGER)
+        )
+        assertEquals(plainStudy.state.stats.smarts + 2, boostedStudy.state.stats.smarts)
+        assertEquals(plainStudy.state.skills.coding + 2, boostedStudy.state.skills.coding)
+        assertEquals(plainStudy.state.skills.finance + 2, boostedStudy.state.skills.finance)
+
+        // Scuffed Chrome Pedal on Doctor Visit
+        val plainDoc = SimulationEngine.performActivity(base, ActivityAction.DOCTOR_VISIT, seed = 1)
+        val pedalDoc = SimulationEngine.performActivity(base, ActivityAction.DOCTOR_VISIT, seed = 1, activeKeepsakes = setOf(MemoryKeepsakeIds.SCUFFED_CHROME_PEDAL))
+        assertEquals(plainDoc.state.stats.health + 4, pedalDoc.state.stats.health)
+
+        // Faded Origami Crane on Meditate
+        val plainMed = SimulationEngine.performActivity(base, ActivityAction.MEDITATE, seed = 1)
+        val craneMed = SimulationEngine.performActivity(base, ActivityAction.MEDITATE, seed = 1, activeKeepsakes = setOf(MemoryKeepsakeIds.FADED_ORIGAMI_CRANE))
+        assertEquals(plainMed.state.stats.happiness + 4, craneMed.state.stats.happiness)
+        assertEquals(plainMed.state.stats.discipline + 2, craneMed.state.stats.discipline)
+
+        // Woven Collar Bell on Spend Time
+        val personId = base.relationships.first().id
+        val plainRel = SimulationEngine.interactRelationship(base, personId, "spend_time", seed = 1)
+        val bellRel = SimulationEngine.interactRelationship(base, personId, "spend_time", seed = 1, activeKeepsakes = setOf(MemoryKeepsakeIds.WOVEN_COLLAR_BELL))
+        val plainClose = plainRel.state.relationships.first { it.id == personId }.closeness
+        val bellClose = bellRel.state.relationships.first { it.id == personId }.closeness
+        assertTrue(bellClose >= plainClose)
+
+        // Emigration preserves inherited keepsakes intact (0 fee, 0 FX conversion)
+        val moved = SimulationEngine.emigrateToCountry(base, jp)
+        assertEquals(base.inheritedKeepsakes, moved.state.inheritedKeepsakes)
+
+        // Next-generation inheritance preserves keepsakes with 0% tax even across countries
+        val child = SimulationEngine.createNewLife(
+            firstName = "Hana",
+            lastName = "Kusuma",
+            gender = Gender.FEMALE,
+            country = jp,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.LUCKY),
+            generation = 2,
+            parentLegacy = base,
+            inheritedChild = RelationshipPerson("c1", "Hana Kusuma", RelationRole.CHILD, 19 * 12, 95, 60),
+            seed = 4
+        )
+        assertEquals(base.inheritedKeepsakes, child.inheritedKeepsakes)
+        assertNull("Inherited adult child should not roll a childhood story", child.activeStoryId)
+    }
 }

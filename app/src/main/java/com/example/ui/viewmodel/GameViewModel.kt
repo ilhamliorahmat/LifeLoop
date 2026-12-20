@@ -158,7 +158,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val result = SimulationEngine.advanceStep(
                 current,
                 godMode = uiState.value.wallet.godModeUnlocked,
-                bypassEvents = uiState.value.wallet.bypassEventsEnabled
+                bypassEvents = uiState.value.wallet.bypassEventsEnabled,
+                activeKeepsakes = uiState.value.wallet.activeKeepsakes.toSet()
             )
             if (result.tokensEarned > 0) repo.addTokens(result.tokensEarned)
             repo.saveLifeState(result.state, recordSnapshot = true)
@@ -168,9 +169,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resolveDecision(choiceId: String) {
         val current = uiState.value.life ?: return
+        val wallet = uiState.value.wallet
         viewModelScope.launch {
-            val result = SimulationEngine.resolveDecision(current, choiceId)
+            val result = SimulationEngine.resolveDecision(
+                state = current,
+                choiceId = choiceId,
+                activeKeepsakes = wallet.activeKeepsakes.toSet(),
+                knownKeepsakeIds = wallet.unlockedKeepsakes
+            )
             if (result.tokensEarned > 0) repo.addTokens(result.tokensEarned)
+            result.unlockedKeepsakeId?.let { keepsakeId ->
+                val (newlyUnlocked, autoActivated) = repo.unlockKeepsake(keepsakeId, autoActivateIfSlotFree = true)
+                val keepsakeName = MemoryKeepsakeCatalog.byId(keepsakeId)?.name ?: "Memory Keepsake"
+                if (newlyUnlocked) {
+                    _toastMessage.value = if (autoActivated) {
+                        "Memory Earned: $keepsakeName (Auto-activated)"
+                    } else {
+                        "Memory Earned: $keepsakeName (Slots full: swap in Assets > Owned > Memories)"
+                    }
+                }
+            }
             repo.saveLifeState(result.state, recordSnapshot = true)
             emitCue(result.soundCue)
         }
@@ -179,7 +197,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun performActivity(action: ActivityAction) {
         val current = uiState.value.life ?: return
         viewModelScope.launch {
-            val result = SimulationEngine.performActivity(current, action)
+            val result = SimulationEngine.performActivity(
+                state = current,
+                action = action,
+                activeKeepsakes = uiState.value.wallet.activeKeepsakes.toSet()
+            )
             if (result.tokensEarned > 0) repo.addTokens(result.tokensEarned)
             repo.saveLifeState(result.state, recordSnapshot = false)
             emitCue(result.soundCue)
@@ -247,7 +269,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun interactRelationship(personId: String, action: String) {
         val current = uiState.value.life ?: return
         viewModelScope.launch {
-            val result = SimulationEngine.interactRelationship(current, personId, action)
+            val result = SimulationEngine.interactRelationship(
+                state = current,
+                personId = personId,
+                action = action,
+                activeKeepsakes = uiState.value.wallet.activeKeepsakes.toSet()
+            )
             repo.saveLifeState(result.state, recordSnapshot = false)
             emitCue(result.soundCue)
             result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
@@ -279,6 +306,34 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val result = SimulationEngine.sellAsset(current, assetId)
             repo.saveLifeState(result.state, recordSnapshot = false)
             emitCue(result.soundCue)
+        }
+    }
+
+    fun activateKeepsake(id: String, replaceId: String? = null) {
+        val name = MemoryKeepsakeCatalog.byId(id)?.name ?: return
+        viewModelScope.launch {
+            val ok = repo.activateKeepsake(id, replaceId)
+            if (ok) {
+                emitCue(SoundCue.MILESTONE)
+                val replacedName = replaceId?.let { MemoryKeepsakeCatalog.byId(it)?.name }
+                _toastMessage.value = if (replacedName != null) {
+                    "Deactivated $replacedName. Activated $name."
+                } else {
+                    "Activated $name."
+                }
+            } else {
+                emitCue(SoundCue.WARNING)
+                _toastMessage.value = "Deactivate one active memory first (max 3)."
+            }
+        }
+    }
+
+    fun deactivateKeepsake(id: String) {
+        val name = MemoryKeepsakeCatalog.byId(id)?.name ?: return
+        viewModelScope.launch {
+            repo.deactivateKeepsake(id)
+            emitCue(SoundCue.TAP)
+            _toastMessage.value = "Deactivated $name."
         }
     }
 

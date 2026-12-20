@@ -10,7 +10,9 @@ data class WalletState(
     val timeMachineFreeUnlocked: Boolean = false,
     val godModeUnlocked: Boolean = false,
     val allCareersUnlocked: Boolean = false,
-    val bypassEventsEnabled: Boolean = false
+    val bypassEventsEnabled: Boolean = false,
+    val unlockedKeepsakes: Set<String> = emptySet(),
+    val activeKeepsakes: List<String> = emptyList()
 )
 
 data class AppSettings(

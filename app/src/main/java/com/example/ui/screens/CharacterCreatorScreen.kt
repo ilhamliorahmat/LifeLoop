@@ -24,14 +24,52 @@ import com.example.domain.model.*
 import com.example.ui.components.AvatarView
 import kotlin.random.Random
 
+data class CreatorDraft(
+    val gender: Gender,
+    val firstName: String,
+    val lastName: String,
+    val country: CountryProfile,
+    val background: BackgroundTier,
+    val timeStepMode: TimeStepMode,
+    val avatar: AvatarConfig,
+    val traits: List<LifeTrait>
+) {
+    companion object {
+        fun initial(
+            parentLegacy: LifeState? = null,
+            inheritedChild: RelationshipPerson? = null,
+            seed: Int = Random.nextInt()
+        ): CreatorDraft {
+            val r = Random(seed)
+            val isNextGen = parentLegacy != null
+            val initialGender = Gender.entries.random(r)
+            return CreatorDraft(
+                gender = initialGender,
+                firstName = inheritedChild?.name?.substringBefore(" ")
+                    ?: if (initialGender == Gender.FEMALE) SimulationCatalog.firstNamesFemale.random(r)
+                    else SimulationCatalog.firstNamesMale.random(r),
+                lastName = parentLegacy?.lastName ?: SimulationCatalog.lastNames.random(r),
+                country = parentLegacy?.country ?: SimulationCatalog.countries.first(),
+                background = if (isNextGen) BackgroundTier.AFFLUENT else BackgroundTier.MIDDLE_CLASS,
+                timeStepMode = parentLegacy?.timeStepMode ?: TimeStepMode.ANNUM,
+                avatar = if (parentLegacy != null) AvatarConfig.inheritFrom(parentLegacy.avatar, r.nextInt())
+                else AvatarConfig.random(r.nextInt()),
+                traits = LifeTrait.entries.shuffled(r).take(2)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CharacterCreatorScreen(
+    draft: CreatorDraft,
+    onDraftChange: (CreatorDraft) -> Unit,
     parentLegacy: LifeState? = null,
     inheritedChild: RelationshipPerson? = null,
     canNavigateBack: Boolean = false,
     onBack: () -> Unit = {},
-    onCustomizeAvatar: (AvatarConfig, (AvatarConfig) -> Unit) -> Unit = { _, _ -> },
+    onCustomizeAvatar: (AvatarConfig) -> Unit = {},
     onStartLife: (
         firstName: String,
         lastName: String,
@@ -44,28 +82,14 @@ fun CharacterCreatorScreen(
     ) -> Unit
 ) {
     val isNextGen = parentLegacy != null
-    val initialGender = remember { Gender.entries.random() }
-    var gender by remember { mutableStateOf(initialGender) }
-    var firstName by remember {
-        mutableStateOf(
-            inheritedChild?.name?.substringBefore(" ")
-                ?: if (initialGender == Gender.FEMALE) SimulationCatalog.firstNamesFemale.random() else SimulationCatalog.firstNamesMale.random()
-        )
-    }
-    var lastName by remember {
-        mutableStateOf(parentLegacy?.lastName ?: SimulationCatalog.lastNames.random())
-    }
-    var country by remember { mutableStateOf(parentLegacy?.country ?: SimulationCatalog.countries.first()) }
-    var background by remember { mutableStateOf(if (isNextGen) BackgroundTier.AFFLUENT else BackgroundTier.MIDDLE_CLASS) }
-    var timeStepMode by remember { mutableStateOf(parentLegacy?.timeStepMode ?: TimeStepMode.ANNUM) }
-    var avatar by remember {
-        mutableStateOf(
-            if (parentLegacy != null) AvatarConfig.inheritFrom(parentLegacy.avatar) else AvatarConfig.random()
-        )
-    }
-    var traits by remember {
-        mutableStateOf(LifeTrait.entries.shuffled().take(2))
-    }
+    val gender = draft.gender
+    val firstName = draft.firstName
+    val lastName = draft.lastName
+    val country = draft.country
+    val background = draft.background
+    val timeStepMode = draft.timeStepMode
+    val avatar = draft.avatar
+    val traits = draft.traits
 
     Scaffold(
         topBar = {
@@ -94,14 +118,19 @@ fun CharacterCreatorScreen(
                     IconButton(
                         onClick = {
                             val g = Gender.entries.random()
-                            gender = g
-                            if (inheritedChild == null) {
-                                firstName = if (g == Gender.FEMALE) SimulationCatalog.firstNamesFemale.random() else SimulationCatalog.firstNamesMale.random()
-                                lastName = SimulationCatalog.lastNames.random()
-                            }
-                            country = SimulationCatalog.countries.random()
-                            avatar = AvatarConfig.random(Random.nextInt())
-                            traits = LifeTrait.entries.shuffled().take(2)
+                            onDraftChange(
+                                draft.copy(
+                                    gender = g,
+                                    firstName = if (inheritedChild == null) {
+                                        if (g == Gender.FEMALE) SimulationCatalog.firstNamesFemale.random()
+                                        else SimulationCatalog.firstNamesMale.random()
+                                    } else draft.firstName,
+                                    lastName = if (inheritedChild == null) SimulationCatalog.lastNames.random() else draft.lastName,
+                                    country = SimulationCatalog.countries.random(),
+                                    avatar = AvatarConfig.random(Random.nextInt()),
+                                    traits = LifeTrait.entries.shuffled().take(2)
+                                )
+                            )
                         },
                         modifier = Modifier.testTag("randomize_character_button")
                     ) {
@@ -151,7 +180,7 @@ fun CharacterCreatorScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
-                            onClick = { onCustomizeAvatar(avatar) { updated -> avatar = updated } },
+                            onClick = { onCustomizeAvatar(avatar) },
                             modifier = Modifier.testTag("open_avatar_studio_button")
                         ) {
                             Icon(Icons.Filled.Face, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -166,14 +195,14 @@ fun CharacterCreatorScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = firstName,
-                    onValueChange = { firstName = it },
+                    onValueChange = { onDraftChange(draft.copy(firstName = it)) },
                     label = { Text("First Name") },
                     singleLine = true,
                     modifier = Modifier.weight(1f).testTag("first_name_input")
                 )
                 OutlinedTextField(
                     value = lastName,
-                    onValueChange = { lastName = it },
+                    onValueChange = { onDraftChange(draft.copy(lastName = it)) },
                     label = { Text("Last Name") },
                     singleLine = true,
                     modifier = Modifier.weight(1f).testTag("last_name_input")
@@ -185,7 +214,7 @@ fun CharacterCreatorScreen(
                 Gender.entries.forEach { g ->
                     FilterChip(
                         selected = gender == g,
-                        onClick = { gender = g },
+                        onClick = { onDraftChange(draft.copy(gender = g)) },
                         label = { Text(g.label) }
                     )
                 }
@@ -214,7 +243,7 @@ fun CharacterCreatorScreen(
                     TimeStepMode.entries.forEach { mode ->
                         val selected = timeStepMode == mode
                         Surface(
-                            onClick = { timeStepMode = mode },
+                            onClick = { onDraftChange(draft.copy(timeStepMode = mode)) },
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                             shape = RoundedCornerShape(12.dp),
                             border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
@@ -226,7 +255,7 @@ fun CharacterCreatorScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                RadioButton(selected = selected, onClick = { timeStepMode = mode })
+                                RadioButton(selected = selected, onClick = { onDraftChange(draft.copy(timeStepMode = mode)) })
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(mode.label, style = MaterialTheme.typography.titleSmall)
@@ -251,7 +280,7 @@ fun CharacterCreatorScreen(
                 SimulationCatalog.countries.forEach { c ->
                     FilterChip(
                         selected = country.code == c.code,
-                        onClick = { country = c },
+                        onClick = { onDraftChange(draft.copy(country = c)) },
                         label = { Text("${c.name} (${c.currencySymbol})") }
                     )
                 }
@@ -324,7 +353,7 @@ fun CharacterCreatorScreen(
                         )
                         FilterChip(
                             selected = background == tier,
-                            onClick = { background = tier },
+                            onClick = { onDraftChange(draft.copy(background = tier)) },
                             label = { Text("${tier.label} ($localStart)") }
                         )
                     }
@@ -339,7 +368,7 @@ fun CharacterCreatorScreen(
             ) {
                 Text("Starting Traits (Pick 2)", style = MaterialTheme.typography.titleSmall)
                 TextButton(
-                    onClick = { traits = LifeTrait.entries.shuffled().take(2) }
+                    onClick = { onDraftChange(draft.copy(traits = LifeTrait.entries.shuffled().take(2))) }
                 ) {
                     Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -355,11 +384,12 @@ fun CharacterCreatorScreen(
                     FilterChip(
                         selected = selected,
                         onClick = {
-                            traits = if (selected && traits.size > 1) {
+                            val updated = if (selected && traits.size > 1) {
                                 traits - trait
                             } else if (!selected) {
                                 (traits + trait).takeLast(2)
                             } else traits
+                            onDraftChange(draft.copy(traits = updated))
                         },
                         label = { Text(trait.label) }
                     )

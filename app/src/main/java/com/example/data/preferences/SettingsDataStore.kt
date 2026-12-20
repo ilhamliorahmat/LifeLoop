@@ -5,8 +5,10 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.AppSettings
+import com.example.domain.model.MemoryKeepsakeCatalog
 import com.example.domain.model.WalletState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -27,6 +29,8 @@ class SettingsDataStore(private val context: Context) {
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
         val CHEAT_UNLOCKED = booleanPreferencesKey("cheat_console_unlocked")
         val TIME_MACHINE_ENABLED = booleanPreferencesKey("time_machine_enabled")
+        val UNLOCKED_KEEPSAKES = stringPreferencesKey("memory_unlocked_keepsakes")
+        val ACTIVE_KEEPSAKES = stringPreferencesKey("memory_active_keepsakes")
     }
 
     val walletFlow: Flow<WalletState> = context.lifeLoopDataStore.data.map { prefs ->
@@ -38,7 +42,12 @@ class SettingsDataStore(private val context: Context) {
             timeMachineFreeUnlocked = prefs[Keys.TM_FREE] ?: false,
             godModeUnlocked = prefs[Keys.GOD_MODE] ?: false,
             allCareersUnlocked = prefs[Keys.ALL_CAREERS] ?: false,
-            bypassEventsEnabled = prefs[Keys.BYPASS_EVENTS] ?: false
+            bypassEventsEnabled = prefs[Keys.BYPASS_EVENTS] ?: false,
+            unlockedKeepsakes = parseIdList(prefs[Keys.UNLOCKED_KEEPSAKES]).toSet(),
+            activeKeepsakes = parseIdList(prefs[Keys.ACTIVE_KEEPSAKES])
+                .filter { MemoryKeepsakeCatalog.byId(it) != null }
+                .distinct()
+                .take(MemoryKeepsakeCatalog.MAX_ACTIVE_SLOTS)
         )
     }
 
@@ -109,4 +118,66 @@ class SettingsDataStore(private val context: Context) {
             timeMachineEnabled?.let { prefs[Keys.TIME_MACHINE_ENABLED] = it }
         }
     }
+
+    suspend fun unlockKeepsake(id: String, autoActivateIfSlotFree: Boolean = true): Pair<Boolean, Boolean> {
+        if (MemoryKeepsakeCatalog.byId(id) == null) return false to false
+        var newlyUnlocked = false
+        var autoActivated = false
+        context.lifeLoopDataStore.edit { prefs ->
+            val unlocked = parseIdList(prefs[Keys.UNLOCKED_KEEPSAKES]).toMutableSet()
+            if (unlocked.add(id)) {
+                newlyUnlocked = true
+                prefs[Keys.UNLOCKED_KEEPSAKES] = unlocked.joinToString(",")
+                if (autoActivateIfSlotFree) {
+                    val active = parseIdList(prefs[Keys.ACTIVE_KEEPSAKES])
+                        .filter { unlocked.contains(it) && MemoryKeepsakeCatalog.byId(it) != null }
+                        .distinct()
+                        .toMutableList()
+                    if (!active.contains(id) && active.size < MemoryKeepsakeCatalog.MAX_ACTIVE_SLOTS) {
+                        active.add(id)
+                        autoActivated = true
+                        prefs[Keys.ACTIVE_KEEPSAKES] = active.joinToString(",")
+                    }
+                }
+            }
+        }
+        return newlyUnlocked to autoActivated
+    }
+
+    suspend fun activateKeepsake(id: String, replaceId: String? = null): Boolean {
+        if (MemoryKeepsakeCatalog.byId(id) == null) return false
+        var activated = false
+        context.lifeLoopDataStore.edit { prefs ->
+            val unlocked = parseIdList(prefs[Keys.UNLOCKED_KEEPSAKES]).toSet()
+            if (!unlocked.contains(id)) return@edit
+            val active = parseIdList(prefs[Keys.ACTIVE_KEEPSAKES])
+                .filter { unlocked.contains(it) && MemoryKeepsakeCatalog.byId(it) != null }
+                .distinct()
+                .toMutableList()
+            if (active.contains(id)) {
+                activated = true
+                return@edit
+            }
+            if (active.size < MemoryKeepsakeCatalog.MAX_ACTIVE_SLOTS) {
+                active.add(id)
+                prefs[Keys.ACTIVE_KEEPSAKES] = active.joinToString(",")
+                activated = true
+            } else if (replaceId != null && active.remove(replaceId)) {
+                active.add(id)
+                prefs[Keys.ACTIVE_KEEPSAKES] = active.joinToString(",")
+                activated = true
+            }
+        }
+        return activated
+    }
+
+    suspend fun deactivateKeepsake(id: String) {
+        context.lifeLoopDataStore.edit { prefs ->
+            val active = parseIdList(prefs[Keys.ACTIVE_KEEPSAKES]).filterNot { it == id }
+            prefs[Keys.ACTIVE_KEEPSAKES] = active.joinToString(",")
+        }
+    }
+
+    private fun parseIdList(raw: String?): List<String> =
+        raw.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
 }

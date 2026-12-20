@@ -239,7 +239,11 @@ data class LifeState(
     val isCheatedRun: Boolean = false,
     val timeline: List<LifeEventEntry> = emptyList(),
     val statHistory: List<LifeStatPoint> = emptyList(),
-    val pendingDecision: PendingDecision? = null
+    val pendingDecision: PendingDecision? = null,
+    val activeStoryId: String? = null,
+    val storyChapter: Int = 0,
+    val completedStories: List<String> = emptyList(),
+    val inheritedKeepsakes: List<String> = emptyList()
 ) {
     val fullName: String get() = "$firstName $lastName"
     val ageYears: Int get() = ageMonths / 12

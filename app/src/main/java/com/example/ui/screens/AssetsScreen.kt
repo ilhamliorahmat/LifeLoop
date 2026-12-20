@@ -9,8 +9,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +27,9 @@ import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.AssetCategory
 import com.example.domain.model.AssetItem
 import com.example.domain.model.LifeState
+import com.example.domain.model.MemoryKeepsake
+import com.example.domain.model.MemoryKeepsakeCatalog
+import com.example.domain.model.WalletState
 
 internal data class OwnedAssetGroup(
     val key: String,
@@ -54,13 +60,26 @@ internal fun groupOwnedAssets(assets: List<AssetItem>): List<OwnedAssetGroup> {
 @Composable
 fun AssetsScreen(
     life: LifeState,
+    wallet: WalletState,
     onBuyAsset: (AssetItem) -> Unit,
-    onSellAsset: (String) -> Unit
+    onSellAsset: (String) -> Unit,
+    onActivateKeepsake: (String, String?) -> Unit,
+    onDeactivateKeepsake: (String) -> Unit
 ) {
     var assetsSubTab by remember { mutableIntStateOf(0) } // 0 = Buy Assets, 1 = Owned Assets
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
+    var pendingReplaceKeepsake by remember { mutableStateOf<MemoryKeepsake?>(null) }
 
     val ownedGroups = remember(life.assets) { groupOwnedAssets(life.assets) }
+    val unlockedKeepsakes = remember(wallet.unlockedKeepsakes) {
+        MemoryKeepsakeCatalog.all.filter { wallet.unlockedKeepsakes.contains(it.id) }
+    }
+    val lockedKeepsakes = remember(wallet.unlockedKeepsakes) {
+        MemoryKeepsakeCatalog.all.filterNot { wallet.unlockedKeepsakes.contains(it.id) }
+    }
+    val activeKeepsakeObjects = remember(wallet.activeKeepsakes) {
+        wallet.activeKeepsakes.mapNotNull { MemoryKeepsakeCatalog.byId(it) }
+    }
     val activeDialogGroup = remember(ownedGroups, selectedGroupKey) {
         selectedGroupKey?.let { key -> ownedGroups.firstOrNull { it.key == key } }
     }
@@ -115,7 +134,7 @@ fun AssetsScreen(
             Tab(
                 selected = assetsSubTab == 1,
                 onClick = { assetsSubTab = 1 },
-                text = { Text("Owned (${life.assets.size})") },
+                text = { Text("Owned (${life.assets.size + unlockedKeepsakes.size})") },
                 modifier = Modifier.testTag("assets_tab_owned")
             )
         }
@@ -158,35 +177,224 @@ fun AssetsScreen(
                 }
             }
         } else {
-            if (ownedGroups.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize().padding(24.dp)
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 30.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "memories_header") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Memories",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "Active ${wallet.activeKeepsakes.size}/${MemoryKeepsakeCatalog.MAX_ACTIVE_SLOTS} · ${unlockedKeepsakes.size}/${MemoryKeepsakeCatalog.all.size} Earned",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                item(key = "memories_hint") {
+                    Text(
+                        text = "Unsellable childhood keepsakes saved to your global Collectibles. Inherited with 0% tax. Max 3 active at once.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (unlockedKeepsakes.isEmpty()) {
+                    item(key = "memories_empty_banner") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "No memories earned yet. Complete a childhood story (Ages 0 to 12) to unlock a keepsake.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                items(unlockedKeepsakes, key = { "mem_unlocked_${it.id}" }) { keepsake ->
+                    val isActive = wallet.activeKeepsakes.contains(keepsake.id)
+                    Surface(
+                        color = if (isActive) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("memory_card_${keepsake.id}")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(14.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = if (isActive) Icons.Filled.CheckCircle else Icons.Filled.AutoAwesome,
+                                    contentDescription = if (isActive) "Active memory" else "Inactive memory",
+                                    tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = keepsake.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${keepsake.storyTitle} · 0% Tax · Unsellable",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isActive) {
+                                    OutlinedButton(
+                                        onClick = { onDeactivateKeepsake(keepsake.id) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("memory_toggle_${keepsake.id}")
+                                    ) {
+                                        Text("Active")
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            if (wallet.activeKeepsakes.size < MemoryKeepsakeCatalog.MAX_ACTIVE_SLOTS) {
+                                                onActivateKeepsake(keepsake.id, null)
+                                            } else {
+                                                pendingReplaceKeepsake = keepsake
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("memory_toggle_${keepsake.id}")
+                                    ) {
+                                        Text("Activate")
+                                    }
+                                }
+                            }
+                            Text(
+                                text = keepsake.effectSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                items(lockedKeepsakes, key = { "mem_locked_${it.id}" }) { keepsake ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("memory_locked_${keepsake.id}")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "Locked memory",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = keepsake.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "From ${keepsake.storyTitle} (Ages 0 to 12)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "portfolio_header") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 2.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Inventory2,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Text("No assets owned yet", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Switch to Buy Assets to acquire vehicles, property, or investments.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Portfolio Assets (${life.assets.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 30.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
+
+                if (ownedGroups.isEmpty()) {
+                    item(key = "portfolio_empty") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "No physical or financial assets owned yet. Switch to Buy Assets to acquire vehicles, property, or investments.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
                     items(ownedGroups, key = { it.key }) { group ->
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -310,6 +518,67 @@ fun AssetsScreen(
                     modifier = Modifier.testTag("close_asset_group_dialog")
                 ) {
                     Text("Close")
+                }
+            }
+        )
+    }
+
+    val toActivate = pendingReplaceKeepsake
+    if (toActivate != null) {
+        AlertDialog(
+            onDismissRequest = { pendingReplaceKeepsake = null },
+            title = { Text("Active Slots Full (3/3)") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Choose which active memory to deactivate before activating ${toActivate.name}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    activeKeepsakeObjects.forEach { currentActive ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onActivateKeepsake(toActivate.id, currentActive.id)
+                                    pendingReplaceKeepsake = null
+                                }
+                                .testTag("replace_memory_${currentActive.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "Deactivate ${currentActive.name}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = currentActive.effectSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { pendingReplaceKeepsake = null },
+                    modifier = Modifier.testTag("cancel_replace_memory")
+                ) {
+                    Text("Cancel")
                 }
             }
         )

@@ -2,7 +2,7 @@
 
 Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
 
-**Current Version:** `0.1.1.1 (Beta)`
+**Current Version:** `0.1.2.0 (Beta)`
 
 ## Features
 
@@ -12,6 +12,7 @@ Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, an
 - **Separate Occupation & Assets Sections:** Dedicated top-level **Occupation** (education, job, job market) and **Assets** (**Buy Assets** and **Owned** sub-tabs) screens. Duplicate owned assets roll up into sub-groups showing total count and value, with a detail dialog to inspect and sell individual units.
 - **Relationships & Generations:** Family, friends, partners, spouses, children, pets, and multi-generation inheritance with cross-currency normalization.
 - **Mini-Games & Time Machine:** Beach Treasure Dig, Gym Workout rep-timing game, and 5-year snapshot rewind.
+- **Childhood Memory Stories (Ages 0 to 12):** 7 distinct 3-chapter stories picked randomly once per childhood. Finishing Chapter 3 always awards that story's unique unsellable Keepsake (0% inheritance tax, unaffected by emigration FX/fees) saved globally under **Assets > Owned > Memories**, with auto-activation under 3 active slots and a manual swap picker when all 3 slots are full.
 - **Dev Mode:** Hidden testing console with toggles for **Bypass All Events** (skips blocking decision popups, random illnesses, and tragedies while keeping the life feed updating), **God Mode**, **Free Time Machine**, and **Unlock All Careers**.
 
 ## Version Naming System
@@ -29,6 +30,7 @@ During active early development, builds use the **`0.1.x.x (Beta)`** track. The 
 
 ### Recent Milestones
 
+- **`0.1.2.0 (Beta)`:** Added 7 complete 3-chapter Childhood Memory Stories (ages 0 to 12, pure random, 1 per childhood, guaranteed keepsake unlock), global **Memories** category inside **Assets > Owned** (max 3 active, auto-activation when slots are free, manual deactivate picker when full, unsellable, 0% inheritance tax), and wired all 7 keepsake effects into the simulation engine.
 - **`0.1.1.1 (Beta)`:** Fixed Bypass All Events so the monolithic life feed keeps updating while skipping blocking popups and random drama; split **Occupation** and **Assets** into completely separate top-level screens.
 - **`0.1.1.0 (Beta)`:** Mockup UI revamp, monolithic auto-scrolling life feed with month names, canonical `CountryProfile` FX hydration fix, split/grouped asset management, Dev Mode rename with Bypass All Events, country emigration, and initial README.
 

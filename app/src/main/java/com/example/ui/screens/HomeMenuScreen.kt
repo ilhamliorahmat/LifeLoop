@@ -28,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.LifeState
@@ -292,7 +293,7 @@ fun HomeMenuScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "v1.4.0",
+                text = "v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -337,7 +338,7 @@ fun HomeMenuScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "LifeLoop : your life in your screen (v1.4.0)",
+                        text = "LifeLoop : your life in your screen (v${BuildConfig.VERSION_NAME})",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary
                     )

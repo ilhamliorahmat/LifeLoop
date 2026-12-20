@@ -10,7 +10,8 @@ import kotlin.random.Random
 data class SimulationResult(
     val state: LifeState,
     val tokensEarned: Int = 0,
-    val soundCue: SoundCue = SoundCue.AGE_UP
+    val soundCue: SoundCue = SoundCue.AGE_UP,
+    val unlockedKeepsakeId: String? = null
 )
 
 enum class SoundCue {
@@ -245,7 +246,15 @@ object SimulationEngine {
                     looks = stats.looks,
                     netWorth = inheritedCash + inheritedAssets.sumOf { it.value }
                 )
-            )
+            ),
+            activeStoryId = if (startAgeMonths < ChildhoodStories.MAX_CHILDHOOD_AGE_YEARS * 12) {
+                ChildhoodStories.pickRandomStoryId(r)
+            } else {
+                null
+            },
+            storyChapter = 0,
+            completedStories = emptyList(),
+            inheritedKeepsakes = parentLegacy?.inheritedKeepsakes.orEmpty().distinct()
         )
         return initialState
     }
@@ -254,7 +263,8 @@ object SimulationEngine {
         state: LifeState,
         godMode: Boolean,
         seed: Int = Random.nextInt(),
-        bypassEvents: Boolean = false
+        bypassEvents: Boolean = false,
+        activeKeepsakes: Set<String> = emptySet()
     ): SimulationResult {
         if (!state.isAlive) return SimulationResult(state, 0, SoundCue.WARNING)
         val r = Random(seed)
@@ -264,6 +274,23 @@ object SimulationEngine {
         val oldYears = state.ageYears
         val newYears = newAgeMonths / 12
         val crossedBirthday = newYears > oldYears
+
+        val hasLedger = activeKeepsakes.contains(MemoryKeepsakeIds.RED_PENCIL_LEDGER)
+        val hasBell = activeKeepsakes.contains(MemoryKeepsakeIds.WOVEN_COLLAR_BELL)
+        val hasPedal = activeKeepsakes.contains(MemoryKeepsakeIds.SCUFFED_CHROME_PEDAL)
+        val hasCrane = activeKeepsakes.contains(MemoryKeepsakeIds.FADED_ORIGAMI_CRANE)
+        val hasTicket = activeKeepsakes.contains(MemoryKeepsakeIds.CHIPPED_STAGE_TICKET)
+
+        val currentActiveStoryId = if (
+            state.activeStoryId == null &&
+            state.completedStories.isEmpty() &&
+            state.startedAtAgeMonths < ChildhoodStories.MAX_CHILDHOOD_AGE_YEARS * 12 &&
+            newYears <= ChildhoodStories.MAX_CHILDHOOD_AGE_YEARS
+        ) {
+            ChildhoodStories.pickRandomStoryId(r)
+        } else {
+            state.activeStoryId
+        }
 
         var stats = state.stats
         var skills = state.skills
@@ -385,7 +412,8 @@ object SimulationEngine {
         val updatedAssets = state.assets.map { asset ->
             val drift = when (asset.category) {
                 AssetCategory.INVESTMENT -> {
-                    val skillEdge = (skills.finance / 100.0) * 0.04 + if (state.traits.contains(LifeTrait.LUCKY)) 0.02 else 0.0
+                    val ledgerBonus = if (hasLedger) 0.02 else 0.0
+                    val skillEdge = (skills.finance / 100.0) * 0.04 + (if (state.traits.contains(LifeTrait.LUCKY)) 0.02 else 0.0) + ledgerBonus
                     val volatility = when {
                         asset.id.contains("crypto") -> (r.nextDouble() - 0.42) * 0.55
                         asset.id.contains("tech") -> (r.nextDouble() - 0.38) * 0.30
@@ -404,23 +432,34 @@ object SimulationEngine {
 
         // Fame passive royalties
         if (fame > 15 && prisonMonths == 0) {
-            val royalty = localSalaryFromUsd(fame * 120.0, state.country) * fractionOfYear
+            val ticketMult = if (hasTicket) 1.2 else 1.0
+            val royalty = localSalaryFromUsd(fame * 120.0, state.country) * fractionOfYear * ticketMult
             money += royalty
-            followers += (fame * 240L * stepMonths) / 12L
+            followers += ((fame * 240L * stepMonths) / 12L * ticketMult).toLong()
         }
 
         // 5. Health, Aging & Illnesses
-        val agingHealthDrain = when {
+        val rawAgingHealthDrain = when {
             newYears >= 80 -> (4 * fractionOfYear).roundToInt().coerceAtLeast(1)
             newYears >= 65 -> (2 * fractionOfYear).roundToInt()
             else -> 0
         }
-        val illnessDrain = illnesses.size * (3 * fractionOfYear).roundToInt().coerceAtLeast(1)
-        val prisonHappinessDrain = if (prisonMonths > 0) (4 * fractionOfYear).roundToInt().coerceAtLeast(1) else 0
+        val rawIllnessDrain = illnesses.size * (3 * fractionOfYear).roundToInt().coerceAtLeast(1)
+        val totalHealthDrain = if (hasPedal && (rawAgingHealthDrain > 0 || rawIllnessDrain > 0)) {
+            max(0, rawAgingHealthDrain + rawIllnessDrain - 1)
+        } else {
+            rawAgingHealthDrain + rawIllnessDrain
+        }
+        val rawPrisonHappinessDrain = if (prisonMonths > 0) (4 * fractionOfYear).roundToInt().coerceAtLeast(1) else 0
+        val prisonHappinessDrain = if (hasCrane && rawPrisonHappinessDrain > 0) {
+            (rawPrisonHappinessDrain * 0.6).roundToInt()
+        } else {
+            rawPrisonHappinessDrain
+        }
 
         if (!godMode) {
             stats = stats.copy(
-                health = stats.health - agingHealthDrain - illnessDrain + (if (newYears < 25) 1 else 0),
+                health = stats.health - totalHealthDrain + (if (newYears < 25) 1 else 0),
                 happiness = stats.happiness - prisonHappinessDrain + r.nextInt(-2, 3),
                 looks = stats.looks - (if (newYears > 55 && crossedBirthday) 1 else 0)
             ).clamped()
@@ -429,7 +468,9 @@ object SimulationEngine {
         }
 
         // Random illness chance
-        if (!godMode && !bypassEvents && illnesses.isEmpty() && r.nextFloat() < (0.04f * fractionOfYear.toFloat() + if (newYears > 60) 0.05f else 0f)) {
+        val illnessBaseChance = 0.04f * fractionOfYear.toFloat() + if (newYears > 60) 0.05f else 0f
+        val illnessChance = if (hasPedal) illnessBaseChance * 0.65f else illnessBaseChance
+        if (!godMode && !bypassEvents && illnesses.isEmpty() && r.nextFloat() < illnessChance) {
             val bug = listOf("Seasonal Flu", "Migraine Cluster", "Hypertension", "Sports Sprain").random(r)
             illnesses.add(bug)
             cue = SoundCue.WARNING
@@ -462,19 +503,29 @@ object SimulationEngine {
                             description = "Your ${rel.role.label.lowercase()} passed peacefully at age $relYears."
                         )
                     )
-                    stats = stats.copy(happiness = stats.happiness - 18).clamped()
+                    val griefLoss = if (hasBell) 10 else 18
+                    stats = stats.copy(happiness = stats.happiness - griefLoss).clamped()
                     rel.copy(ageMonths = relNewAge, isAlive = false)
                 } else {
-                    rel.copy(ageMonths = relNewAge, closeness = (rel.closeness - (if (crossedBirthday) 1 else 0)).coerceIn(5, 100))
+                    val decayCloseness = if (crossedBirthday && (!hasBell || newYears % 2 == 0)) 1 else 0
+                    rel.copy(ageMonths = relNewAge, closeness = (rel.closeness - decayCloseness).coerceIn(5, 100))
                 }
             }
         }
 
-        // 7. Dynamic Branching Event Decision
+        // 7. Childhood Memory Story (ages 0 to 12, 1 per childhood) or Dynamic Branching Decision
+        val stateForStoryCheck = state.copy(activeStoryId = currentActiveStoryId)
         val pendingDecision = if (bypassEvents) {
             null
-        } else if (state.pendingDecision == null && prisonMonths == 0 && r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f))) {
-            generateDecision(newYears, career, state.country, r)
+        } else if (state.pendingDecision == null && prisonMonths == 0) {
+            val dueStory = ChildhoodStories.dueChapter(stateForStoryCheck, newYears)
+            if (dueStory != null) {
+                ChildhoodStories.toPendingDecision(dueStory.first, dueStory.second)
+            } else if (r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f))) {
+                generateDecision(newYears, career, state.country, r)
+            } else {
+                null
+            }
         } else {
             state.pendingDecision
         }
@@ -583,16 +634,75 @@ object SimulationEngine {
             prisonMonthsRemaining = prisonMonths,
             timeline = (newEntries + state.timeline).take(150),
             statHistory = updatedStatHistory,
-            pendingDecision = if (isAlive && !bypassEvents) pendingDecision else null
+            pendingDecision = if (isAlive && !bypassEvents) pendingDecision else null,
+            activeStoryId = currentActiveStoryId
         )
 
         return SimulationResult(updatedState, tokensEarned, cue)
     }
 
-    fun resolveDecision(state: LifeState, choiceId: String, seed: Int = Random.nextInt()): SimulationResult {
+    fun resolveDecision(
+        state: LifeState,
+        choiceId: String,
+        seed: Int = Random.nextInt(),
+        activeKeepsakes: Set<String> = emptySet(),
+        knownKeepsakeIds: Set<String> = emptySet()
+    ): SimulationResult {
         val decision = state.pendingDecision ?: return SimulationResult(state, 0, SoundCue.TAP)
+
+        if (ChildhoodStories.isDecisionId(decision.id)) {
+            val resolved = ChildhoodStories.resolveChoice(
+                state = state,
+                decisionId = decision.id,
+                choiceId = choiceId,
+                knownKeepsakeIds = knownKeepsakeIds
+            ) ?: return SimulationResult(state.copy(pendingDecision = null), 0, SoundCue.TAP)
+
+            val entry = LifeEventEntry(
+                id = UUID.randomUUID().toString(),
+                ageMonths = state.ageMonths,
+                ageLabel = state.formattedAge(),
+                category = EventCategory.MILESTONE,
+                title = resolved.title,
+                description = resolved.outcomeText,
+                deltaSummary = resolved.deltaSummary
+            )
+            val newCompletedStories = if (resolved.storyCompleted && state.activeStoryId != null) {
+                (state.completedStories + state.activeStoryId).distinct()
+            } else {
+                state.completedStories
+            }
+            val newInheritedKeepsakes = if (resolved.unlockedKeepsakeId != null) {
+                (state.inheritedKeepsakes + resolved.unlockedKeepsakeId).distinct()
+            } else {
+                state.inheritedKeepsakes
+            }
+            return SimulationResult(
+                state = state.copy(
+                    stats = resolved.stats,
+                    skills = resolved.skills,
+                    money = resolved.money,
+                    peakNetWorth = max(state.peakNetWorth, resolved.money + state.totalAssetValue),
+                    fame = resolved.fame,
+                    relationships = resolved.relationships,
+                    pendingDecision = null,
+                    activeStoryId = if (resolved.storyCompleted) null else state.activeStoryId,
+                    storyChapter = if (resolved.storyCompleted) 3 else state.storyChapter + 1,
+                    completedStories = newCompletedStories,
+                    inheritedKeepsakes = newInheritedKeepsakes,
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                tokensEarned = if (resolved.storyCompleted) 1 else 0,
+                soundCue = SoundCue.MILESTONE,
+                unlockedKeepsakeId = resolved.unlockedKeepsakeId
+            )
+        }
+
         val r = Random(seed)
         val ageLabel = state.formattedAge()
+        val hasRadio = activeKeepsakes.contains(MemoryKeepsakeIds.BRASS_CRYSTAL_RADIO)
+        val hasTicket = activeKeepsakes.contains(MemoryKeepsakeIds.CHIPPED_STAGE_TICKET)
+        val hasKey = activeKeepsakes.contains(MemoryKeepsakeIds.BENT_BRASS_KEY)
         var stats = state.stats
         var skills = state.skills
         var money = state.money
@@ -607,7 +717,7 @@ object SimulationEngine {
         val sym = state.country.currencySymbol
         when {
             decision.id == "school_contest" && choiceId == "enter" -> {
-                val score = stats.smarts + skills.coding + r.nextInt(30)
+                val score = stats.smarts + skills.coding + (if (hasRadio) 10 else 0) + r.nextInt(30)
                 if (score >= 95) {
                     val prize = localCostFromUsd(1500.0, state.country)
                     money += prize
@@ -630,7 +740,8 @@ object SimulationEngine {
                 deltaText = "+14 Karma, +6 Discipline"
             }
             decision.id == "work_dilemma" && choiceId == "profit" -> {
-                val caught = r.nextFloat() < 0.35f
+                val caughtChance = if (hasKey) 0.25f else 0.35f
+                val caught = r.nextFloat() < caughtChance
                 if (caught) {
                     val fine = localSalaryFromUsd(2500.0, state.country)
                     money = max(0.0, money - fine)
@@ -664,7 +775,7 @@ object SimulationEngine {
                 deltaText = "+${formatMoney(cash, sym)}, -12 Karma"
             }
             decision.id == "viral_collab" && choiceId == "accept" -> {
-                val charmScore = stats.charisma + skills.persuasion + r.nextInt(35)
+                val charmScore = stats.charisma + skills.persuasion + (if (hasTicket) 10 else 0) + r.nextInt(35)
                 if (charmScore >= 90) {
                     val payout = localSalaryFromUsd(4200.0, state.country)
                     fame = (fame + 14).coerceAtMost(100)
@@ -714,7 +825,8 @@ object SimulationEngine {
     fun performActivity(
         state: LifeState,
         action: ActivityAction,
-        seed: Int = Random.nextInt()
+        seed: Int = Random.nextInt(),
+        activeKeepsakes: Set<String> = emptySet()
     ): SimulationResult {
         if (!state.isAlive) return SimulationResult(state, 0, SoundCue.WARNING)
         val actionCost = localActivityCost(action, state.country)
@@ -722,6 +834,13 @@ object SimulationEngine {
             val brokeEntry = milestone(state.ageMonths, state.formattedAge(), "Insufficient Funds", "You need ${formatMoney(actionCost, state.country.currencySymbol)} for ${action.title}.")
             return SimulationResult(state.copy(timeline = (listOf(brokeEntry) + state.timeline).take(150)), 0, SoundCue.WARNING)
         }
+
+        val hasRadio = activeKeepsakes.contains(MemoryKeepsakeIds.BRASS_CRYSTAL_RADIO)
+        val hasLedger = activeKeepsakes.contains(MemoryKeepsakeIds.RED_PENCIL_LEDGER)
+        val hasPedal = activeKeepsakes.contains(MemoryKeepsakeIds.SCUFFED_CHROME_PEDAL)
+        val hasCrane = activeKeepsakes.contains(MemoryKeepsakeIds.FADED_ORIGAMI_CRANE)
+        val hasTicket = activeKeepsakes.contains(MemoryKeepsakeIds.CHIPPED_STAGE_TICKET)
+        val hasKey = activeKeepsakes.contains(MemoryKeepsakeIds.BENT_BRASS_KEY)
 
         val r = Random(seed)
         var stats = state.stats
@@ -744,48 +863,58 @@ object SimulationEngine {
         when (action) {
             ActivityAction.MEDITATE -> {
                 cat = EventCategory.HEALTH
-                stats = stats.copy(happiness = stats.happiness + 7, discipline = stats.discipline + 4, health = stats.health + 2)
+                val happyBoost = 7 + if (hasCrane) 4 else 0
+                val discBoost = 4 + if (hasCrane) 2 else 0
+                stats = stats.copy(happiness = stats.happiness + happyBoost, discipline = stats.discipline + discBoost, health = stats.health + 2)
                 title = "Mindful Reset"
                 desc = "Twenty quiet minutes cleared mental clutter."
-                delta = "+7 Happiness, +4 Discipline"
+                delta = "+$happyBoost Happiness, +$discBoost Discipline"
             }
             ActivityAction.LIBRARY_STUDY -> {
                 cat = EventCategory.MILESTONE
                 val boost = if (state.traits.contains(LifeTrait.PRODIGY)) 5 else 3
-                stats = stats.copy(smarts = stats.smarts + boost, discipline = stats.discipline + 2)
-                skills = skills.copy(coding = skills.coding + boost, finance = skills.finance + boost)
+                val smartsBoost = boost + if (hasRadio) 2 else 0
+                val codingBoost = boost + if (hasRadio) 2 else 0
+                val financeBoost = boost + if (hasLedger) 2 else 0
+                stats = stats.copy(smarts = stats.smarts + smartsBoost, discipline = stats.discipline + 2)
+                skills = skills.copy(coding = skills.coding + codingBoost, finance = skills.finance + financeBoost)
                 title = "Deep Study Session"
                 desc = "You worked through technical textbooks and market notes."
-                delta = "+$boost Smarts, +$boost Coding & Finance"
+                delta = "+$smartsBoost Smarts, +$codingBoost Coding, +$financeBoost Finance"
             }
             ActivityAction.DOCTOR_VISIT -> {
                 cat = EventCategory.HEALTH
+                val bonusHeal = if (hasPedal) 4 else 0
                 if (illnesses.isNotEmpty()) {
                     val cured = illnesses.first()
                     illnesses = illnesses.drop(1)
-                    stats = stats.copy(health = stats.health + 14, happiness = stats.happiness + 5)
+                    val heal = 14 + bonusHeal
+                    stats = stats.copy(health = stats.health + heal, happiness = stats.happiness + 5)
                     cue = SoundCue.MILESTONE
                     title = "Treated $cured"
                     desc = "Medication and rest cleared your symptoms."
-                    delta = "+14 Health, -${formatMoney(actionCost, state.country.currencySymbol)}"
+                    delta = "+$heal Health, -${formatMoney(actionCost, state.country.currencySymbol)}"
                 } else {
-                    stats = stats.copy(health = stats.health + 4)
+                    val heal = 4 + bonusHeal
+                    stats = stats.copy(health = stats.health + heal)
                     title = "Routine Physical"
                     desc = "Doctor confirmed your vitals are steady."
-                    delta = "+4 Health"
+                    delta = "+$heal Health"
                 }
             }
             ActivityAction.THERAPY_SESSION -> {
                 cat = EventCategory.HEALTH
-                stats = stats.copy(happiness = stats.happiness + 14, discipline = stats.discipline + 4)
+                val happyBoost = 14 + if (hasCrane) 4 else 0
+                val discBoost = 4 + if (hasCrane) 2 else 0
+                stats = stats.copy(happiness = stats.happiness + happyBoost, discipline = stats.discipline + discBoost)
                 cue = SoundCue.MILESTONE
                 title = "Counseling Breakthrough"
                 desc = "You unpacked old stress patterns with a specialist."
-                delta = "+14 Happiness, +4 Discipline"
+                delta = "+$happyBoost Happiness, +$discBoost Discipline"
             }
             ActivityAction.SOCIAL_MEDIA_POST -> {
                 cat = EventCategory.MINIGAME
-                val viralRoll = stats.charisma + skills.arts + r.nextInt(40)
+                val viralRoll = stats.charisma + skills.arts + (if (hasTicket) 10 else 0) + r.nextInt(40)
                 if (viralRoll >= 95) {
                     val gain = 8500L + r.nextInt(15000)
                     val viralPayout = localSalaryFromUsd(750.0, state.country)
@@ -837,7 +966,8 @@ object SimulationEngine {
             }
             ActivityAction.SMALL_CRIME -> {
                 cat = EventCategory.CRIME
-                val successChance = 0.50f + (skills.streetSmarts / 250f) + if (state.traits.contains(LifeTrait.REBEL)) 0.12f else 0f
+                val keyBonus = if (hasKey) 0.10f else 0f
+                val successChance = 0.50f + (skills.streetSmarts / 250f) + (if (state.traits.contains(LifeTrait.REBEL)) 0.12f else 0f) + keyBonus
                 if (r.nextFloat() < successChance) {
                     val loot = localCostFromUsd(350.0 + r.nextInt(650), state.country)
                     money += loot
@@ -850,16 +980,18 @@ object SimulationEngine {
                     prisonMonths = 12
                     criminalCount += 1
                     avatar = avatar.copy(outfit = OutfitStyle.PRISON_JUMPSUIT)
-                    stats = stats.copy(happiness = stats.happiness - 20, karma = stats.karma - 15)
+                    val moodHit = if (hasCrane) (20 * 0.6).roundToInt() else 20
+                    stats = stats.copy(happiness = stats.happiness - moodHit, karma = stats.karma - 15)
                     cue = SoundCue.WARNING
                     title = "Arrested!"
                     desc = "Security caught you red-handed. Sentenced to 12 months."
-                    delta = "12 mo Prison, -20 Happiness"
+                    delta = "12 mo Prison, -$moodHit Happiness"
                 }
             }
             ActivityAction.BIG_HEIST -> {
                 cat = EventCategory.CRIME
-                val successChance = 0.25f + (skills.streetSmarts / 200f) + (stats.smarts / 300f)
+                val keyBonus = if (hasKey) 0.10f else 0f
+                val successChance = 0.25f + (skills.streetSmarts / 200f) + (stats.smarts / 300f) + keyBonus
                 if (r.nextFloat() < successChance) {
                     val loot = localFxFromUsd(45000.0 + r.nextInt(35000), state.country)
                     money += loot
@@ -873,11 +1005,12 @@ object SimulationEngine {
                     prisonMonths = 36
                     criminalCount += 1
                     avatar = avatar.copy(outfit = OutfitStyle.PRISON_JUMPSUIT)
-                    stats = stats.copy(happiness = stats.happiness - 30, karma = stats.karma - 25)
+                    val moodHit = if (hasCrane) (30 * 0.6).roundToInt() else 30
+                    stats = stats.copy(happiness = stats.happiness - moodHit, karma = stats.karma - 25)
                     cue = SoundCue.WARNING
                     title = "Heist Busted!"
                     desc = "Police surrounded the perimeter. Sentenced to 3 years."
-                    delta = "36 mo Prison"
+                    delta = "36 mo Prison, -$moodHit Happiness"
                 }
             }
             ActivityAction.VOLUNTEER -> {
@@ -998,10 +1131,12 @@ object SimulationEngine {
         state: LifeState,
         personId: String,
         action: String,
-        seed: Int = Random.nextInt()
+        seed: Int = Random.nextInt(),
+        activeKeepsakes: Set<String> = emptySet()
     ): SimulationResult {
         val person = state.relationships.firstOrNull { it.id == personId } ?: return SimulationResult(state)
         if (!person.isAlive) return SimulationResult(state, soundCue = SoundCue.WARNING)
+        val hasBell = activeKeepsakes.contains(MemoryKeepsakeIds.WOVEN_COLLAR_BELL)
         val r = Random(seed)
         var money = state.money
         var stats = state.stats
@@ -1011,18 +1146,20 @@ object SimulationEngine {
 
         when (action) {
             "spend_time" -> {
-                relationships = relationships.map { if (it.id == personId) it.copy(closeness = (it.closeness + 10).coerceAtMost(100)) else it }
+                val gain = 10 + if (hasBell) 3 else 0
+                relationships = relationships.map { if (it.id == personId) it.copy(closeness = (it.closeness + gain).coerceAtMost(100)) else it }
                 stats = stats.copy(happiness = stats.happiness + 6)
-                msg = "Spent quality time with ${person.name} (+10 closeness)."
+                msg = "Spent quality time with ${person.name} (+$gain closeness)."
             }
             "gift" -> {
                 val giftCost = localCostFromUsd(250.0, state.country)
                 if (money < giftCost) return SimulationResult(state, soundCue = SoundCue.WARNING)
                 money -= giftCost
-                relationships = relationships.map { if (it.id == personId) it.copy(closeness = (it.closeness + 16).coerceAtMost(100)) else it }
+                val gain = 16 + if (hasBell) 3 else 0
+                relationships = relationships.map { if (it.id == personId) it.copy(closeness = (it.closeness + gain).coerceAtMost(100)) else it }
                 stats = stats.copy(happiness = stats.happiness + 5, karma = stats.karma + 3)
                 cue = SoundCue.MILESTONE
-                msg = "Surprised ${person.name} with a thoughtful gift (+16 closeness)."
+                msg = "Surprised ${person.name} with a thoughtful gift (+$gain closeness)."
             }
             "propose" -> {
                 if (person.closeness >= 70 && r.nextFloat() < 0.85f) {

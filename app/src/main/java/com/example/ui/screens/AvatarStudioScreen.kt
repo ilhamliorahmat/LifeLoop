@@ -32,7 +32,7 @@ fun AvatarStudioScreen(
     onBack: () -> Unit,
     onSave: (AvatarConfig) -> Unit
 ) {
-    var config by remember { mutableStateOf(initialAvatar) }
+    var config by remember(initialAvatar) { mutableStateOf(initialAvatar) }
     var activeTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Face", "Hair", "Eyes", "Style")
 

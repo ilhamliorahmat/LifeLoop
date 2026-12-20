@@ -112,6 +112,7 @@ private fun LifeLoopRoot(
 
     var creatorParentLegacy by remember { mutableStateOf<LifeState?>(null) }
     var creatorInheritedChild by remember { mutableStateOf<RelationshipPerson?>(null) }
+    var creatorDraft by remember { mutableStateOf(CreatorDraft.initial()) }
     var avatarStudioInitial by remember { mutableStateOf(AvatarConfig()) }
     var avatarStudioCallback by remember { mutableStateOf<(AvatarConfig) -> Unit>({}) }
 
@@ -137,6 +138,7 @@ private fun LifeLoopRoot(
                 onStartNewLife = {
                     creatorParentLegacy = null
                     creatorInheritedChild = null
+                    creatorDraft = CreatorDraft.initial()
                     navController.navigate(Routes.CREATOR)
                 },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -161,13 +163,17 @@ private fun LifeLoopRoot(
         composable(Routes.CREATOR) {
             BackHandler { navController.popBackStack() }
             CharacterCreatorScreen(
+                draft = creatorDraft,
+                onDraftChange = { creatorDraft = it },
                 parentLegacy = creatorParentLegacy,
                 inheritedChild = creatorInheritedChild,
                 canNavigateBack = navController.previousBackStackEntry != null,
                 onBack = { navController.popBackStack() },
-                onCustomizeAvatar = { current, onUpdated ->
+                onCustomizeAvatar = { current ->
                     avatarStudioInitial = current
-                    avatarStudioCallback = onUpdated
+                    avatarStudioCallback = { updated ->
+                        creatorDraft = creatorDraft.copy(avatar = updated)
+                    }
                     navController.navigate(Routes.AVATAR_STUDIO)
                 },
                 onStartLife = { first, last, gender, country, bg, mode, avatar, traits ->
@@ -341,11 +347,13 @@ private fun LifeLoopRoot(
                                                 onContinueGeneration = { child ->
                                                     creatorParentLegacy = currentLife
                                                     creatorInheritedChild = child
+                                                    creatorDraft = CreatorDraft.initial(parentLegacy = currentLife, inheritedChild = child)
                                                     navController.navigate(Routes.CREATOR)
                                                 },
                                                 onStartFreshLife = {
                                                     creatorParentLegacy = null
                                                     creatorInheritedChild = null
+                                                    creatorDraft = CreatorDraft.initial()
                                                     navController.navigate(Routes.CREATOR)
                                                 }
                                             )
@@ -370,8 +378,11 @@ private fun LifeLoopRoot(
                                             )
                                             MainTab.ASSETS -> AssetsScreen(
                                                 life = currentLife,
+                                                wallet = uiState.wallet,
                                                 onBuyAsset = { asset -> viewModel.buyAsset(asset) },
-                                                onSellAsset = { assetId -> viewModel.sellAsset(assetId) }
+                                                onSellAsset = { assetId -> viewModel.sellAsset(assetId) },
+                                                onActivateKeepsake = { id, replaceId -> viewModel.activateKeepsake(id, replaceId) },
+                                                onDeactivateKeepsake = { id -> viewModel.deactivateKeepsake(id) }
                                             )
                                             MainTab.SOCIAL -> RelationshipsScreen(
                                                 life = currentLife,
@@ -391,6 +402,7 @@ private fun LifeLoopRoot(
                                                 onStartFreshLife = {
                                                     creatorParentLegacy = null
                                                     creatorInheritedChild = null
+                                                    creatorDraft = CreatorDraft.initial()
                                                     navController.navigate(Routes.CREATOR)
                                                 },
                                                 onReturnToMenu = {

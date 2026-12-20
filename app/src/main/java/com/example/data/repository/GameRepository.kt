@@ -132,4 +132,12 @@ class GameRepository(
         darkModeEnabled: Boolean? = null,
         timeMachineEnabled: Boolean? = null
     ) = prefs.updateSettings(soundEnabled, hapticsEnabled, darkModeEnabled, timeMachineEnabled)
+
+    suspend fun unlockKeepsake(id: String, autoActivateIfSlotFree: Boolean = true): Pair<Boolean, Boolean> =
+        prefs.unlockKeepsake(id, autoActivateIfSlotFree)
+
+    suspend fun activateKeepsake(id: String, replaceId: String? = null): Boolean =
+        prefs.activateKeepsake(id, replaceId)
+
+    suspend fun deactivateKeepsake(id: String) = prefs.deactivateKeepsake(id)
 }
