@@ -274,7 +274,10 @@ data class LifeState(
     val inOrphanage: Boolean = false,
     val orphanageOptionalCare: Boolean = false,
     val leftOrphanage: Boolean = false,
-    val droppedOutFromStage: EducationLevel? = null
+    val droppedOutFromStage: EducationLevel? = null,
+    val pendingDecisionQueue: List<PendingDecision> = emptyList(),
+    val generalDecisionMonthsLog: List<Int> = emptyList(),
+    val recentDecisionIds: List<String> = emptyList()
 ) {
     val fullName: String get() = "$firstName $lastName"
     val ageYears: Int get() = ageMonths / 12

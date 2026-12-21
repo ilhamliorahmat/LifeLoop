@@ -431,8 +431,8 @@ class LifeLoopEngineTest {
         repeat(13) { step ->
             val advanced = SimulationEngine.advanceStep(life, godMode = true, seed = 200 + step)
             life = advanced.state
-            val pending = life.pendingDecision
-            if (pending != null) {
+            while (life.pendingDecision != null) {
+                val pending = life.pendingDecision ?: break
                 val isStory = ChildhoodStories.isDecisionId(pending.id)
                 if (isStory) {
                     assertTrue("Story chapters must resolve by age 12", life.ageYears <= 12)
@@ -609,8 +609,8 @@ class LifeLoopEngineTest {
         repeat(19) { step ->
             val advanced = SimulationEngine.advanceStep(life, godMode = true, seed = 400 + step)
             life = advanced.state
-            val pending = life.pendingDecision
-            if (pending != null) {
+            while (life.pendingDecision != null) {
+                val pending = life.pendingDecision ?: break
                 when {
                     ChildhoodStories.isDecisionId(pending.id) -> {
                         assertTrue("Childhood chapter must occur by age 12", life.ageYears <= 12)
@@ -978,5 +978,242 @@ class LifeLoopEngineTest {
         )
         val lateOrphanStep = SimulationEngine.advanceStep(teenWithParents, godMode = true, seed = 91).state
         assertEquals(EducationSystem.DECISION_ORPHANAGE_LATE, lateOrphanStep.pendingDecision?.id)
+    }
+
+    @Test
+    fun generalEventsCatalogHasExactly100UniqueAgeAccurateEntries() {
+        val all = GeneralEvents.all
+        assertEquals("Expected exactly 100 general events", 100, all.size)
+        assertEquals("All general event IDs must be unique", 100, all.map { it.id }.distinct().size)
+
+        all.forEach { ev ->
+            assertTrue("minAgeYears <= maxAgeYears for ${ev.id}", ev.minAgeYears <= ev.maxAgeYears)
+            assertTrue("Event ${ev.id} must have at least 2 choices", ev.choices.size >= 2)
+            assertTrue("Event ${ev.id} must have non-blank title/prompt", ev.title.isNotBlank() && ev.prompt.isNotBlank())
+            assertFalse("No em dash in title/prompt for ${ev.id}", ev.title.contains('—') || ev.prompt.contains('—'))
+            ev.choices.forEach { ch ->
+                assertFalse(
+                    "No em dash in choice copy for ${ev.id}.${ch.id}",
+                    ch.label.contains('—') || ch.hint.contains('—') || ch.effect.outcomeText.contains('—')
+                )
+            }
+        }
+
+        // Infant/toddler events (max age <= 3) must be strictly non-financial, non-career, non-school
+        val infantEvents = all.filter { it.maxAgeYears <= 3 }
+        assertTrue("Expected at least 12 infant/toddler events", infantEvents.size >= 12)
+        infantEvents.forEach { ev ->
+            assertFalse("${ev.id} cannot require career", ev.requiresCareer)
+            assertTrue("${ev.id} cannot target career fields", ev.careerFields.isEmpty())
+            assertFalse("${ev.id} cannot require school", ev.requiresSchool)
+            ev.choices.forEach { ch ->
+                assertEquals("${ev.id}.${ch.id} must have zero cashUsd", 0.0, ch.effect.cashUsd, 0.0)
+                assertEquals("${ev.id}.${ch.id} must have zero salaryCashUsd", 0.0, ch.effect.salaryCashUsd, 0.0)
+            }
+        }
+
+        // Rolling infant/toddler ages 0..3 across many seeds never yields adult/school/wallet events
+        val forbiddenIds = setOf("stranger_wallet", "work_dilemma", "viral_collab", "school_contest")
+        for (age in 0..3) {
+            for (seed in 1..40) {
+                val rolled = GeneralEvents.pickGeneralEvents(
+                    years = age,
+                    careerField = null,
+                    inSchool = false,
+                    inPrison = false,
+                    recentIds = emptyList(),
+                    count = 4,
+                    r = kotlin.random.Random(seed + age * 100)
+                )
+                rolled.forEach { ev ->
+                    assertFalse("Age $age rolled forbidden event ${ev.id}", forbiddenIds.contains(ev.id))
+                    assertTrue("Age $age rolled out-of-range event ${ev.id}", age in ev.minAgeYears..ev.maxAgeYears)
+                    ev.choices.forEach { ch ->
+                        assertEquals(0.0, ch.effect.cashUsd, 0.0)
+                        assertEquals(0.0, ch.effect.salaryCashUsd, 0.0)
+                    }
+                }
+            }
+        }
+
+        // Career-field-specific events only appear when employed in a matching field
+        val techPool = GeneralEvents.eligibleEventsFor(30, "Technology", false, false, emptySet()).map { it.id }.toSet()
+        val medPool = GeneralEvents.eligibleEventsFor(30, "Medicine", false, false, emptySet()).map { it.id }.toSet()
+        val unemployedPool = GeneralEvents.eligibleEventsFor(30, null, false, false, emptySet()).map { it.id }.toSet()
+        assertTrue(techPool.contains("car_tech_outage"))
+        assertFalse(medPool.contains("car_tech_outage"))
+        assertFalse(unemployedPool.contains("car_tech_outage"))
+        assertTrue(medPool.contains("car_med_shift"))
+        assertFalse(techPool.contains("car_med_shift"))
+    }
+
+    @Test
+    fun generalEventQuotaHoldsAcrossModesAndExcludesStoriesWithFifoQueue() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+
+        // Helper to drain FIFO queue cleanly
+        fun drainAll(start: LifeState): Pair<LifeState, List<String>> {
+            var cur = start
+            val resolvedIds = mutableListOf<String>()
+            while (cur.pendingDecision != null) {
+                val active = cur.pendingDecision ?: break
+                resolvedIds.add(active.id)
+                cur = SimulationEngine.resolveDecision(cur, active.choices.first().id, seed = resolvedIds.size).state
+            }
+            assertTrue(cur.pendingDecisionQueue.isEmpty())
+            return cur to resolvedIds
+        }
+
+        // 1. Annum mode: 1 step yields <= 4 general events logged in rolling 12 months
+        var annumLife = SimulationEngine.createNewLife(
+            firstName = "Aria",
+            lastName = "Moss",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.LUCKY),
+            seed = 101
+        ).copy(ageMonths = 25 * 12)
+        annumLife = SimulationEngine.advanceStep(annumLife, godMode = true, seed = 101).state
+        assertTrue("Annum general quota <= 4", annumLife.generalDecisionMonthsLog.size <= 4)
+        val (afterAnnum, annumIds) = drainAll(annumLife)
+        assertTrue("Annum turn resolved 3..4 general events", annumIds.size in 3..4)
+        assertEquals(annumIds.size, afterAnnum.generalDecisionMonthsLog.size)
+
+        // 2. Semester mode: 2 steps in 12 months stay strictly <= 4 general events
+        var semLife = SimulationEngine.createNewLife(
+            firstName = "Leo",
+            lastName = "Vance",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.SEMESTER,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = 202
+        ).copy(ageMonths = 25 * 12)
+        var semTotal = 0
+        repeat(2) { i ->
+            semLife = SimulationEngine.advanceStep(semLife, godMode = true, seed = 210 + i).state
+            val (drained, ids) = drainAll(semLife)
+            semTotal += ids.size
+            semLife = drained
+            assertTrue("Semester rolling log <= 4", semLife.generalDecisionMonthsLog.size <= 4)
+        }
+        assertTrue("Semester year stays <= 4 general events (got $semTotal)", semTotal <= 4)
+
+        // 3. Monthly mode: 12 steps in 12 months stay strictly <= 4 general events
+        var monLife = SimulationEngine.createNewLife(
+            firstName = "Maya",
+            lastName = "Lin",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.MONTHLY,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.RESILIENT),
+            seed = 303
+        ).copy(ageMonths = 25 * 12)
+        var monTotal = 0
+        repeat(12) { i ->
+            monLife = SimulationEngine.advanceStep(monLife, godMode = true, seed = 310 + i).state
+            val (drained, ids) = drainAll(monLife)
+            monTotal += ids.size
+            monLife = drained
+            assertTrue("Monthly rolling log <= 4 at step $i", monLife.generalDecisionMonthsLog.size <= 4)
+        }
+        assertTrue("Monthly year stays <= 4 general events (got $monTotal)", monTotal <= 4)
+
+        // 4. Story events stay OUTSIDE the 4-per-12-month general quota (can yield 5 total in one year)
+        val storyYearSeed = (1..20).firstOrNull { s ->
+            val testLife = SimulationEngine.createNewLife(
+                firstName = "Kai",
+                lastName = "Tan",
+                gender = Gender.MALE,
+                country = us,
+                background = BackgroundTier.MIDDLE_CLASS,
+                timeStepMode = TimeStepMode.ANNUM,
+                avatar = AvatarConfig(),
+                traits = listOf(LifeTrait.PRODIGY),
+                seed = s
+            ).copy(ageMonths = 4 * 12, activeStoryId = ChildhoodStories.all.first().id, storyChapter = 0)
+            val stepped = SimulationEngine.advanceStep(testLife, godMode = true, seed = s).state
+            val totalQueued = (if (stepped.pendingDecision != null) 1 else 0) + stepped.pendingDecisionQueue.size
+            totalQueued == 5 && stepped.generalDecisionMonthsLog.size == 4
+        }
+        assertNotNull("Expected a childhood story chapter + 4 general events (= 5 queued, quota log == 4)", storyYearSeed)
+
+        val storyLife = SimulationEngine.createNewLife(
+            firstName = "Kai",
+            lastName = "Tan",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = storyYearSeed!!
+        ).copy(ageMonths = 4 * 12, activeStoryId = ChildhoodStories.all.first().id, storyChapter = 0)
+        val steppedStory = SimulationEngine.advanceStep(storyLife, godMode = true, seed = storyYearSeed).state
+        assertTrue(ChildhoodStories.isDecisionId(steppedStory.pendingDecision!!.id))
+        assertEquals(4, steppedStory.pendingDecisionQueue.size)
+        assertEquals(4, steppedStory.generalDecisionMonthsLog.size)
+
+        val (_, storyOrder) = drainAll(steppedStory)
+        assertEquals(5, storyOrder.size)
+        assertTrue("Story resolves first in FIFO order", ChildhoodStories.isDecisionId(storyOrder.first()))
+        assertTrue("Remaining 4 are general events", storyOrder.drop(1).all { GeneralEvents.isDecisionId(it) })
+
+        // 5. bypassEvents clears both pendingDecision and pendingDecisionQueue
+        val bypassed = SimulationEngine.advanceStep(
+            steppedStory.copy(pendingDecision = null, pendingDecisionQueue = emptyList()),
+            godMode = true,
+            seed = 999,
+            bypassEvents = true
+        ).state
+        assertNull(bypassed.pendingDecision)
+        assertTrue(bypassed.pendingDecisionQueue.isEmpty())
+    }
+
+    @Test
+    fun generalEventsApplyEffectsAndKeepsakeBonuses() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val base = SimulationEngine.createNewLife(
+            firstName = "Eva",
+            lastName = "Hart",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = 404
+        ).copy(
+            ageMonths = 25 * 12,
+            stats = RpgStats(60, 60, 60, 60, 60, 60, 50, 60),
+            relationships = listOf(
+                RelationshipPerson("r1", "Mina", RelationRole.FRIEND, 25 * 12, closeness = 50, generosity = 50)
+            )
+        )
+
+        val smartsEv = GeneralEvents.all.first { ev -> ev.choices.any { it.effect.smarts > 0 } }
+        val smartsCh = smartsEv.choices.first { it.effect.smarts > 0 }
+        val plainSmarts = GeneralEvents.resolveChoice(base, "${GeneralEvents.DECISION_PREFIX}${smartsEv.id}", smartsCh.id, emptySet())!!
+        val radioSmarts = GeneralEvents.resolveChoice(base, "${GeneralEvents.DECISION_PREFIX}${smartsEv.id}", smartsCh.id, setOf(MemoryKeepsakeIds.BRASS_CRYSTAL_RADIO))!!
+        assertEquals(plainSmarts.stats.smarts + 1, radioSmarts.stats.smarts)
+
+        val fameEv = GeneralEvents.all.first { ev -> ev.choices.any { it.effect.fame > 0 } }
+        val fameCh = fameEv.choices.first { it.effect.fame > 0 }
+        val plainFame = GeneralEvents.resolveChoice(base, "${GeneralEvents.DECISION_PREFIX}${fameEv.id}", fameCh.id, emptySet())!!
+        val ticketFame = GeneralEvents.resolveChoice(base, "${GeneralEvents.DECISION_PREFIX}${fameEv.id}", fameCh.id, setOf(MemoryKeepsakeIds.CHIPPED_STAGE_TICKET))!!
+        assertEquals(plainFame.fame + 2, ticketFame.fame)
+
+        val relEv = GeneralEvents.all.first { ev -> ev.choices.any { it.effect.relationshipDelta > 0 } }
+        val relCh = relEv.choices.first { it.effect.relationshipDelta > 0 }
+        val plainRel = GeneralEvents.resolveChoice(base, "${GeneralEvents.DECISION_PREFIX}${relEv.id}", relCh.id, emptySet())!!
+        val bellRel = GeneralEvents.resolveChoice(base, "${GeneralEvents.DECISION_PREFIX}${relEv.id}", relCh.id, setOf(MemoryKeepsakeIds.WOVEN_COLLAR_BELL))!!
+        assertEquals(plainRel.relationships.first().closeness + 2, bellRel.relationships.first().closeness)
     }
 }

@@ -180,7 +180,10 @@ fun LifeFeedScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(12.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.Bolt,
                                 contentDescription = null,
@@ -191,8 +194,25 @@ fun LifeFeedScreen(
                             Text(
                                 text = decision.title,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
                             )
+                            if (life.pendingDecisionQueue.isNotEmpty()) {
+                                val totalQueued = 1 + life.pendingDecisionQueue.size
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("decision_queue_badge")
+                                ) {
+                                    Text(
+                                        text = "Event 1 of $totalQueued",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                         Text(
                             text = decision.prompt,

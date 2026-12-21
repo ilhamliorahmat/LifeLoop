@@ -716,7 +716,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             uiState.value.life?.let { life ->
                 val updated = life.copy(
                     isCheatedRun = true,
-                    pendingDecision = if (bypassEvents == true) null else life.pendingDecision
+                    pendingDecision = if (bypassEvents == true) null else life.pendingDecision,
+                    pendingDecisionQueue = if (bypassEvents == true) emptyList() else life.pendingDecisionQueue
                 )
                 repo.saveLifeState(updated, recordSnapshot = false)
             }

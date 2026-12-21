@@ -797,25 +797,56 @@ object SimulationEngine {
             cue = SoundCue.MILESTONE
         }
 
-        // 7. Orphanage Milestone, Childhood (0 to 12) or Teenage (13 to 17) Memory Story or Dynamic Branching Decision
+        // 7. Mandatory Milestones/Stories (outside general quota) + Rolling 4-per-12mo General Events
+        val prunedGeneralLog = state.generalDecisionMonthsLog.filter { newAgeMonths - it < 12 }
+        val remainingGeneralQuota = (GeneralEvents.MAX_PER_12_MONTHS - prunedGeneralLog.size).coerceAtLeast(0)
+        val isInSchoolNow = education == EducationLevel.ELEMENTARY ||
+            education == EducationLevel.MIDDLE_SCHOOL ||
+            (education == EducationLevel.HIGH_SCHOOL && newYears < 18 && droppedOutFromStage == null) ||
+            enrolledProgramLevel != null
         val stateForStoryCheck = state.copy(
             activeStoryId = currentActiveStoryId,
             activeTeenStoryId = currentActiveTeenStoryId
         )
-        val pendingDecision = if (bypassEvents) {
-            null
+
+        val pendingDecision: PendingDecision?
+        val pendingDecisionQueue: List<PendingDecision>
+        val updatedGeneralLog: List<Int>
+        val updatedRecentIds: List<String>
+
+        if (bypassEvents) {
+            pendingDecision = null
+            pendingDecisionQueue = emptyList()
+            updatedGeneralLog = prunedGeneralLog
+            updatedRecentIds = state.recentDecisionIds
         } else if (state.pendingDecision == null && prisonMonths == 0) {
             val dueChildStory = ChildhoodStories.dueChapter(stateForStoryCheck, newYears)
             val dueTeenStory = if (dueChildStory == null) TeenageStories.dueChapter(stateForStoryCheck, newYears) else null
-            when {
-                orphanageDecision != null -> orphanageDecision
-                dueChildStory != null -> ChildhoodStories.toPendingDecision(dueChildStory.first, dueChildStory.second)
-                dueTeenStory != null -> TeenageStories.toPendingDecision(dueTeenStory.first, dueTeenStory.second)
-                r.nextFloat() < (0.62f * fractionOfYear.toFloat().coerceAtLeast(0.32f)) -> generateDecision(newYears, career, state.country, r)
-                else -> null
+            val mandatoryDecisions = buildList {
+                if (orphanageDecision != null) add(orphanageDecision)
+                if (dueChildStory != null) add(ChildhoodStories.toPendingDecision(dueChildStory.first, dueChildStory.second))
+                if (dueTeenStory != null) add(TeenageStories.toPendingDecision(dueTeenStory.first, dueTeenStory.second))
             }
+            val generalCount = GeneralEvents.rollQuotaCountForStep(state.timeStepMode, remainingGeneralQuota, r)
+            val rolledGeneral = GeneralEvents.pickGeneralEvents(
+                years = newYears,
+                careerField = career?.field,
+                inSchool = isInSchoolNow,
+                inPrison = false,
+                recentIds = state.recentDecisionIds,
+                count = generalCount,
+                r = r
+            )
+            val combinedNewDecisions = mandatoryDecisions + rolledGeneral.map { GeneralEvents.toPendingDecision(it) }
+            pendingDecision = combinedNewDecisions.firstOrNull()
+            pendingDecisionQueue = combinedNewDecisions.drop(1)
+            updatedGeneralLog = prunedGeneralLog + List(rolledGeneral.size) { newAgeMonths }
+            updatedRecentIds = (state.recentDecisionIds + rolledGeneral.map { it.id }).takeLast(GeneralEvents.RECENT_COOLDOWN_SIZE)
         } else {
-            state.pendingDecision
+            pendingDecision = state.pendingDecision
+            pendingDecisionQueue = state.pendingDecisionQueue
+            updatedGeneralLog = prunedGeneralLog
+            updatedRecentIds = state.recentDecisionIds
         }
 
         // 8. Achievements & Token Rewards
@@ -923,6 +954,9 @@ object SimulationEngine {
             timeline = (newEntries + state.timeline).take(150),
             statHistory = updatedStatHistory,
             pendingDecision = if (isAlive && !bypassEvents) pendingDecision else null,
+            pendingDecisionQueue = if (isAlive && !bypassEvents) pendingDecisionQueue else emptyList(),
+            generalDecisionMonthsLog = updatedGeneralLog,
+            recentDecisionIds = updatedRecentIds,
             activeStoryId = currentActiveStoryId,
             activeTeenStoryId = currentActiveTeenStoryId,
             gpa = gpa,
@@ -958,6 +992,8 @@ object SimulationEngine {
         knownKeepsakeIds: Set<String> = emptySet()
     ): SimulationResult {
         val decision = state.pendingDecision ?: return SimulationResult(state, 0, SoundCue.TAP)
+        val nextPending = state.pendingDecisionQueue.firstOrNull()
+        val nextQueue = if (state.pendingDecisionQueue.isNotEmpty()) state.pendingDecisionQueue.drop(1) else emptyList()
 
         if (ChildhoodStories.isDecisionId(decision.id)) {
             val resolved = ChildhoodStories.resolveChoice(
@@ -965,7 +1001,11 @@ object SimulationEngine {
                 decisionId = decision.id,
                 choiceId = choiceId,
                 knownKeepsakeIds = knownKeepsakeIds
-            ) ?: return SimulationResult(state.copy(pendingDecision = null), 0, SoundCue.TAP)
+            ) ?: return SimulationResult(
+                state.copy(pendingDecision = nextPending, pendingDecisionQueue = nextQueue),
+                0,
+                SoundCue.TAP
+            )
 
             val entry = LifeEventEntry(
                 id = UUID.randomUUID().toString(),
@@ -994,7 +1034,8 @@ object SimulationEngine {
                     peakNetWorth = max(state.peakNetWorth, resolved.money + state.totalAssetValue),
                     fame = resolved.fame,
                     relationships = resolved.relationships,
-                    pendingDecision = null,
+                    pendingDecision = nextPending,
+                    pendingDecisionQueue = nextQueue,
                     activeStoryId = if (resolved.storyCompleted) null else state.activeStoryId,
                     storyChapter = if (resolved.storyCompleted) 3 else state.storyChapter + 1,
                     completedStories = newCompletedStories,
@@ -1013,7 +1054,11 @@ object SimulationEngine {
                 decisionId = decision.id,
                 choiceId = choiceId,
                 knownKeepsakeIds = knownKeepsakeIds
-            ) ?: return SimulationResult(state.copy(pendingDecision = null), 0, SoundCue.TAP)
+            ) ?: return SimulationResult(
+                state.copy(pendingDecision = nextPending, pendingDecisionQueue = nextQueue),
+                0,
+                SoundCue.TAP
+            )
 
             val entry = LifeEventEntry(
                 id = UUID.randomUUID().toString(),
@@ -1042,7 +1087,8 @@ object SimulationEngine {
                     peakNetWorth = max(state.peakNetWorth, resolved.money + state.totalAssetValue),
                     fame = resolved.fame,
                     relationships = resolved.relationships,
-                    pendingDecision = null,
+                    pendingDecision = nextPending,
+                    pendingDecisionQueue = nextQueue,
                     activeTeenStoryId = if (resolved.storyCompleted) null else state.activeTeenStoryId,
                     teenStoryChapter = if (resolved.storyCompleted) 3 else state.teenStoryChapter + 1,
                     completedTeenStories = newCompletedTeenStories,
@@ -1066,7 +1112,8 @@ object SimulationEngine {
             )
             return SimulationResult(
                 state = state.copy(
-                    pendingDecision = null,
+                    pendingDecision = nextPending,
+                    pendingDecisionQueue = nextQueue,
                     inOrphanage = stay,
                     orphanageOptionalCare = stay,
                     leftOrphanage = !stay,
@@ -1088,13 +1135,59 @@ object SimulationEngine {
             )
             return SimulationResult(
                 state = state.copy(
-                    pendingDecision = null,
+                    pendingDecision = nextPending,
+                    pendingDecisionQueue = nextQueue,
                     inOrphanage = enter,
                     orphanageOptionalCare = enter,
                     leftOrphanage = !enter,
                     timeline = (listOf(entry) + state.timeline).take(150)
                 ),
                 soundCue = SoundCue.MILESTONE
+            )
+        }
+
+        if (GeneralEvents.isDecisionId(decision.id)) {
+            val resolved = GeneralEvents.resolveChoice(
+                state = state,
+                decisionId = decision.id,
+                choiceId = choiceId,
+                activeKeepsakes = activeKeepsakes
+            ) ?: return SimulationResult(
+                state.copy(pendingDecision = nextPending, pendingDecisionQueue = nextQueue),
+                0,
+                SoundCue.TAP
+            )
+
+            val entry = LifeEventEntry(
+                id = UUID.randomUUID().toString(),
+                ageMonths = state.ageMonths,
+                ageLabel = state.formattedAge(),
+                category = resolved.category,
+                title = resolved.title,
+                description = resolved.outcomeText,
+                deltaSummary = resolved.deltaSummary
+            )
+            val cue = when {
+                resolved.tokensEarned > 0 || resolved.money > state.money || resolved.fame > state.fame -> SoundCue.MILESTONE
+                resolved.money < state.money || resolved.stats.health < state.stats.health -> SoundCue.WARNING
+                else -> SoundCue.TAP
+            }
+            return SimulationResult(
+                state = state.copy(
+                    stats = resolved.stats,
+                    skills = resolved.skills,
+                    money = resolved.money,
+                    peakNetWorth = max(state.peakNetWorth, resolved.money + state.totalAssetValue),
+                    fame = resolved.fame,
+                    followers = resolved.followers,
+                    gpa = resolved.gpa,
+                    relationships = resolved.relationships,
+                    pendingDecision = nextPending,
+                    pendingDecisionQueue = nextQueue,
+                    timeline = (listOf(entry) + state.timeline).take(150)
+                ),
+                tokensEarned = resolved.tokensEarned,
+                soundCue = cue
             )
         }
 
@@ -1213,8 +1306,10 @@ object SimulationEngine {
                 stats = stats.clamped(),
                 skills = skills.clamped(),
                 money = money,
+                peakNetWorth = max(state.peakNetWorth, money + state.totalAssetValue),
                 fame = fame,
-                pendingDecision = null,
+                pendingDecision = nextPending,
+                pendingDecisionQueue = nextQueue,
                 timeline = (listOf(entry) + state.timeline).take(150)
             ),
             tokensEarned = tokens,
@@ -2159,58 +2254,6 @@ object SimulationEngine {
             ),
             soundCue = SoundCue.MILESTONE
         )
-    }
-
-    private fun generateDecision(
-        years: Int,
-        career: CareerInfo?,
-        country: CountryProfile,
-        r: Random
-    ): PendingDecision {
-        val bonusText = formatMoney(localSalaryFromUsd(6500.0, country), country.currencySymbol)
-        val walletText = formatMoney(localCostFromUsd(900.0, country), country.currencySymbol)
-        return when {
-            years in 7..17 -> PendingDecision(
-                id = "school_contest",
-                category = EventCategory.MILESTONE,
-                title = "Regional Logic Olympiad",
-                prompt = "Your teacher nominated you for an academic challenge with a cash prize.",
-                choices = listOf(
-                    DecisionChoice("enter", "Compete All-Out", "Tests Smarts & Coding skills", "Skill Check"),
-                    DecisionChoice("skip", "Skip & Relax", "Focus on daily routine", "Safe")
-                )
-            )
-            career != null && r.nextFloat() < 0.45f -> PendingDecision(
-                id = "work_dilemma",
-                category = EventCategory.CAREER,
-                title = "Quarterly Ledger Shortcut",
-                prompt = "A colleague suggests booking next quarter's contract early to inflate bonuses.",
-                choices = listOf(
-                    DecisionChoice("whistleblow", "Report to Compliance", "Protects Karma & Discipline", "High Karma"),
-                    DecisionChoice("profit", "Take the Aggressive Bonus", "Chance at +$bonusText or audit fine", "High Risk")
-                )
-            )
-            years >= 18 && r.nextFloat() < 0.5f -> PendingDecision(
-                id = "viral_collab",
-                category = EventCategory.MINIGAME,
-                title = "Creator Spotlight Offer",
-                prompt = "A rising media host invited you onto a live roundtable.",
-                choices = listOf(
-                    DecisionChoice("accept", "Join the Broadcast", "Tests Charisma & Persuasion for Fame", "Fame Check"),
-                    DecisionChoice("decline", "Politely Decline", "Stay low-key", "Safe")
-                )
-            )
-            else -> PendingDecision(
-                id = "stranger_wallet",
-                category = EventCategory.RELATIONSHIP,
-                title = "Dropped Leather Wallet",
-                prompt = "Outside a coffee shop, you spot a thick wallet resting by a bench.",
-                choices = listOf(
-                    DecisionChoice("return", "Track Down the Owner", "+Karma and possible reward", "Good"),
-                    DecisionChoice("keep", "Pocket the Cash", "+$walletText, -Karma", "Shady")
-                )
-            )
-        }
     }
 
     private fun milestone(ageMonths: Int, ageLabel: String, title: String, desc: String): LifeEventEntry =
