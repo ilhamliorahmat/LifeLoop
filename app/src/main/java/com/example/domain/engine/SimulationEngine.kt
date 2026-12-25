@@ -278,9 +278,27 @@ object SimulationEngine {
             teenStoryChapter = 0,
             completedTeenStories = emptyList(),
             isOrphan = startAsOrphan,
-            inOrphanage = startAsOrphan
+            inOrphanage = startAsOrphan,
+            market = if (parentLegacy != null && parentLegacy.market.initialized) {
+                parentLegacy.market.copy(
+                    pendingOrders = emptyList(),
+                    dcaPlans = emptyList(),
+                    advisor = null,
+                    custodialApproved = false,
+                    custodialRejectedAgeYears = -1,
+                    activeInsiderTip = null,
+                    stats = parentLegacy.market.stats.copy(
+                        taxYear = startAgeMonths / 12,
+                        shortTermGainsYearJpy = 0.0,
+                        longTermGainsYearJpy = 0.0,
+                        lossesYearJpy = 0.0
+                    )
+                )
+            } else {
+                MarketState()
+            }
         )
-        return initialState
+        return MarketEngine.ensureInitialized(initialState, seed)
     }
 
     fun advanceStep(
@@ -291,6 +309,7 @@ object SimulationEngine {
         activeKeepsakes: Set<String> = emptySet()
     ): SimulationResult {
         if (!state.isAlive) return SimulationResult(state, 0, SoundCue.WARNING)
+        val migratedInput = MarketEngine.ensureInitialized(state, seed)
         val r = Random(seed)
         val stepMonths = if (
             state.ageMonths < 12 &&
@@ -590,20 +609,11 @@ object SimulationEngine {
             money -= col
         }
 
-        // 4. Assets & Investments compounding
-        val minAssetValue = localFxFromUsd(100.0, state.country).coerceAtLeast(1.0)
-        val updatedAssets = state.assets.map { asset ->
+        // 4. Assets (Real Estate, Vehicles, Collectibles) + Live Market Engine Tick
+        val minAssetValue = localFxFromUsd(100.0, migratedInput.country).coerceAtLeast(1.0)
+        val updatedAssets = migratedInput.assets.map { asset ->
             val drift = when (asset.category) {
-                AssetCategory.INVESTMENT -> {
-                    val ledgerBonus = if (hasLedger) 0.02 else 0.0
-                    val skillEdge = (skills.finance / 100.0) * 0.04 + (if (state.traits.contains(LifeTrait.LUCKY)) 0.02 else 0.0) + ledgerBonus
-                    val volatility = when {
-                        asset.id.contains("crypto") -> (r.nextDouble() - 0.42) * 0.55
-                        asset.id.contains("tech") -> (r.nextDouble() - 0.38) * 0.30
-                        else -> (r.nextDouble() - 0.35) * 0.14
-                    }
-                    (asset.annualYieldRate + skillEdge + volatility) * fractionOfYear
-                }
+                AssetCategory.INVESTMENT -> 0.0 // Legacy investments migrated by MarketEngine.ensureInitialized
                 AssetCategory.REAL_ESTATE -> (asset.annualYieldRate + (r.nextDouble() - 0.45) * 0.04) * fractionOfYear
                 AssetCategory.VEHICLE -> {
                     val adjustedRate = if (hasWrench) (asset.annualYieldRate + 0.015).coerceAtMost(0.0) else asset.annualYieldRate
@@ -616,6 +626,23 @@ object SimulationEngine {
             val newVal = (asset.value * (1.0 + drift)).coerceAtLeast(minAssetValue)
             asset.copy(value = newVal)
         }
+        val marketTick = MarketEngine.tick(
+            state = migratedInput.copy(
+                money = money,
+                skills = skills,
+                prisonMonthsRemaining = prisonMonths
+            ),
+            newAgeMonths = newAgeMonths,
+            stepMonths = stepMonths,
+            ageLabel = ageLabel,
+            bypassEvents = bypassEvents,
+            activeKeepsakes = activeKeepsakes,
+            r = r
+        )
+        money = marketTick.moneyLocal
+        newEntries.addAll(marketTick.events)
+        if (marketTick.cue == SoundCue.WARNING) cue = SoundCue.WARNING
+        else if (marketTick.cue == SoundCue.MILESTONE && cue != SoundCue.WARNING) cue = SoundCue.MILESTONE
 
         // Fame passive royalties
         if (fame > 15 && prisonMonths == 0) {
@@ -824,6 +851,7 @@ object SimulationEngine {
             val dueTeenStory = if (dueChildStory == null) TeenageStories.dueChapter(stateForStoryCheck, newYears) else null
             val mandatoryDecisions = buildList {
                 if (orphanageDecision != null) add(orphanageDecision)
+                if (marketTick.insiderDecision != null) add(marketTick.insiderDecision)
                 if (dueChildStory != null) add(ChildhoodStories.toPendingDecision(dueChildStory.first, dueChildStory.second))
                 if (dueTeenStory != null) add(TeenageStories.toPendingDecision(dueTeenStory.first, dueTeenStory.second))
             }
@@ -850,7 +878,8 @@ object SimulationEngine {
         }
 
         // 8. Achievements & Token Rewards
-        val netWorthNow = money + updatedAssets.sumOf { it.value }
+        val marketValueNowLocal = fromJpy(marketTick.market.totalValueJpy(), migratedInput.country)
+        val netWorthNow = money + updatedAssets.sumOf { it.value } + marketValueNowLocal - studentLoanBalance
         val peakNetWorth = max(state.peakNetWorth, netWorthNow)
         fun unlockAchievement(id: String, rewardTokens: Int, label: String) {
             if (!achievements.contains(id)) {
@@ -978,7 +1007,8 @@ object SimulationEngine {
             inOrphanage = inOrphanage,
             orphanageOptionalCare = orphanageOptionalCare,
             leftOrphanage = leftOrphanage,
-            droppedOutFromStage = droppedOutFromStage
+            droppedOutFromStage = droppedOutFromStage,
+            market = if (bypassEvents) marketTick.market.copy(activeInsiderTip = null) else marketTick.market
         )
 
         return SimulationResult(updatedState, tokensEarned, cue)
@@ -1144,6 +1174,15 @@ object SimulationEngine {
                 ),
                 soundCue = SoundCue.MILESTONE
             )
+        }
+
+        if (MarketEngine.isInsiderDecisionId(decision.id)) {
+            val res = MarketEngine.resolveInsiderDecision(
+                state = state.copy(pendingDecision = nextPending, pendingDecisionQueue = nextQueue),
+                choiceId = choiceId,
+                seed = seed
+            )
+            return res
         }
 
         if (GeneralEvents.isDecisionId(decision.id)) {

@@ -2,7 +2,7 @@
 
 Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
 
-**Current Version:** `0.1.5.0 (Beta)`
+**Current Version:** `0.2.0.0 (Beta)`
 
 ## Features
 
@@ -14,6 +14,7 @@ Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, an
 - **Mini-Games & Time Machine:** Beach Treasure Dig, Gym Workout rep-timing game, and 5-year snapshot rewind.
 - **Childhood & Teenage Memory Stories (Ages 0 to 17):** 14 distinct 3-chapter stories (7 Childhood at Ages 0 to 12, 7 Teenage at Ages 13 to 17 before college). One story per phase is picked purely at random; finishing Chapter 3 always awards its unsellable Keepsake (0% inheritance tax, unaffected by emigration FX/fees). All 14 keepsakes share **Assets > Owned > Memories** with a single shared limit of 3 active slots, auto-activation when slots are free, and a manual swap picker when full.
 - **Education, Campus Choice & Orphanage System:** Select from 3 schools/campuses at Elementary (6), Middle School (12), High School (15), University (48 mo), and Grad School (24 mo). Choosing the **Parents' Pick** is auto-approved; other picks roll parental approval from GPA, closeness, generosity, scholarship, and tuition gap. Rejected schools are blocked for that year with no dropout option until accepted and enrolled. College self-pay, merit scholarships, and 4% APR student loans bypass parental consent entirely. Includes a **Raised as Orphan** creator toggle and orphanage care (no school choice while in care, mandatory until age 16, stay-or-leave choice at 16, hard cap at age 22).
+- **Hybrid Market & Trading Desk (BitLife + OpenLifeSim):** 38 live instruments across 6 asset classes (8 Blue-Chip Stocks, 6 Penny Stocks, 6 Funds/ETFs, 6 Bonds with maturity/coupons/default risk, 8 randomized Crypto Coins with hype/rug-pull risk, and 4 Commodities). Driven by global macro regimes (Expansion, Boom/Bubble, Stagflation, Recession, Crash, Recovery), interest rates, inflation, 36-tick OHLC price history charts, Market/Limit Buy/Take Profit/Stop Loss/DCA orders, DRIP dividend reinvestment, FIFO short-term vs. long-term capital gains tax with annual tax-loss harvesting, 3-tier Financial Advisors, 30+ dynamic news headlines, NPC opinions, insider-trading Crime/Karma events, watchlist alerts, and custodial investing from age 13 (parental approval required for safe classes; orphans unlock trading at age 18).
 - **100 Age-Accurate General Events & Rolling Quota:** 100 distinct general random events across infants/toddlers (0 to 3, strictly home/sensory with zero money or errands), early childhood (4 to 6), kids (7 to 12), teens (13 to 17), general adults (18 to 59), career-field-specific roles (Tech, Finance, Medicine, Law, Arts & Media, Hospitality & Trades), and seniors (60+). Capped at an exclusive **4 general events per rolling 12 months** with an 18-event no-repeat cooldown. Story chapters, orphanage decisions, and school pickers stay strictly outside the quota, and multiple events in one turn resolve sequentially through a FIFO queue (`Event 1 of N`).
 - **Dev Mode:** Hidden testing console with toggles for **Bypass All Events** (skips blocking decision popups, queued events, random illnesses, and tragedies while keeping the life feed updating), **God Mode**, **Free Time Machine**, and **Unlock All Careers**.
 
@@ -32,6 +33,7 @@ During active early development, builds use the **`0.1.x.x (Beta)`** track. The 
 
 ### Recent Milestones
 
+- **`0.2.0.0 (Beta)`:** Reworked the economy and trading system into a **BitLife + OpenLifeSim hybrid Trading Desk**: 38 live canonical-FX instruments across 6 classes (Blue-Chip Stocks, Penny Stocks, Funds/ETFs, Bonds, randomized Crypto, Commodities), macro regimes/rates/inflation, 36-tick Line & OHLC charts, Market/Limit/TP/SL/DCA orders, DRIP, FIFO short-term (`taxRate`) vs. long-term (`0.5x taxRate`) capital gains tax with annual tax-loss harvesting, municipal bond tax exemption, 3-tier Financial Advisors, dynamic news desk, NPC opinions, insider-trading Crime/Karma risk, legacy investment migration, and age 13 custodial investing (parental approval for safe classes; orphans unlock at age 18).
 - **`0.1.5.0 (Beta)`:** Overhauled general random events to **100 distinct, age-accurate events** (including strict home/sensory infant and toddler events with zero cash or errand prompts, plus career-field-specific events and senior events). Replaced the 1-event-per-turn cap with an exclusive **4-per-12-month rolling quota** for general events, kept Childhood/Teenage Memory Stories and orphanage/school decisions strictly outside the quota, added a FIFO `pendingDecisionQueue` with an `Event 1 of N` badge on the decision card, and added an 18-event repeat cooldown.
 - **`0.1.4.1 (Beta)`:** Switched game timeline clock labels from `Age X` to `Year X` across all modes (with full month names in Per Semester mode: `Year X, January (S1)` / `Year X, July (S2)`), kept `Age X` for NPC ages in Relationships, and snapped the first Age Up from Year 0 directly to `Year 1, January` in Monthly and Per Semester modes.
 - **`0.1.4.0 (Beta)`:** Added full school and campus choice (Elementary 6, Middle School 12, High School 15, University 48 mo, Grad School 24 mo) with Parents' Pick, transparent parental approval checks (GPA, closeness, generosity, scholarship, tuition gap), blocked retries for declined picks, post-enrollment dropout rules, dynamic GPA with Study Harder, 4% APR student loans with 10% auto-pay after graduation, college self-pay bypass, **Raised as Orphan** Character Creator toggle, and orphanage care lifecycle (mandatory until 16, optional until 22).
@@ -44,7 +46,7 @@ During active early development, builds use the **`0.1.x.x (Beta)`** track. The 
 ## Architecture
 
 - **UI:** Jetpack Compose, Material 3, Navigation Compose, `StateFlow` / `collectAsStateWithLifecycle`
-- **State & Logic:** MVVM (`GameViewModel`), pure Kotlin simulation engine (`SimulationEngine`, `GeneralEvents`, `EarlyGeneralEvents`, `AdultGeneralEvents`, `EducationSystem`, `SimulationCatalog`, `MiniGameEngine`)
+- **State & Logic:** MVVM (`GameViewModel`), pure Kotlin simulation engine (`SimulationEngine`, `MarketEngine`, `MarketCatalog`, `MarketNews`, `MarketAdvisor`, `GeneralEvents`, `EarlyGeneralEvents`, `AdultGeneralEvents`, `EducationSystem`, `SimulationCatalog`, `MiniGameEngine`)
 - **Persistence:** Room + Moshi JSON serialization (`LifeJsonCodec`) and Preferences DataStore (`SettingsDataStore`)
 
 ## Build & Test

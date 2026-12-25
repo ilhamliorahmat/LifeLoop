@@ -399,6 +399,136 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun requestCustodialApproval() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.requestCustodialApproval(current)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
+    fun buyMarket(instrumentId: String, cashLocal: Double) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.buyMarket(current, instrumentId, cashLocal, uiState.value.wallet.activeKeepsakes.toSet())
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun sellMarket(instrumentId: String, units: Double) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.sellMarket(current, instrumentId, units, uiState.value.wallet.activeKeepsakes.toSet())
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun placeMarketOrder(
+        instrumentId: String,
+        type: MarketOrderType,
+        targetPriceLocal: Double,
+        amountOrUnits: Double,
+        sellAll: Boolean
+    ) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.placeOrder(current, instrumentId, type, targetPriceLocal, amountOrUnits, sellAll)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun cancelMarketOrder(orderId: String) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.cancelOrder(current, orderId)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+        }
+    }
+
+    fun setMarketDca(instrumentId: String, annualAmountLocal: Double) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.setDcaPlan(current, instrumentId, annualAmountLocal)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun removeMarketDca(planId: String) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.removeDcaPlan(current, planId)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+        }
+    }
+
+    fun toggleWatchlist(instrumentId: String) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val updated = MarketEngine.toggleWatchlist(current, instrumentId)
+            repo.saveLifeState(updated, recordSnapshot = false)
+            emitCue(SoundCue.TAP)
+        }
+    }
+
+    fun toggleDrip(instrumentId: String) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val updated = MarketEngine.toggleDrip(current, instrumentId)
+            repo.saveLifeState(updated, recordSnapshot = false)
+            emitCue(SoundCue.TAP)
+        }
+    }
+
+    fun hireAdvisor(tier: AdvisorTier) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.hireAdvisor(current, tier)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
+    fun fireAdvisor() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.fireAdvisor(current)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+        }
+    }
+
+    fun updateAdvisorSettings(strategy: AdvisorStrategy, autoRebalance: Boolean) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val updated = MarketEngine.updateAdvisorSettings(current, strategy, autoRebalance)
+            repo.saveLifeState(updated, recordSnapshot = false)
+            emitCue(SoundCue.TAP)
+        }
+    }
+
+    fun askMarketOpinion(instrumentId: String) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = MarketEngine.askNpcOpinion(current, instrumentId)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
     fun activateKeepsake(id: String, replaceId: String? = null) {
         val name = MemoryKeepsakeCatalog.byId(id)?.name ?: return
         viewModelScope.launch {

@@ -1216,4 +1216,147 @@ class LifeLoopEngineTest {
         val bellRel = GeneralEvents.resolveChoice(base, "${GeneralEvents.DECISION_PREFIX}${relEv.id}", relCh.id, setOf(MemoryKeepsakeIds.WOVEN_COLLAR_BELL))!!
         assertEquals(plainRel.relationships.first().closeness + 2, bellRel.relationships.first().closeness)
     }
+
+    @Test
+    fun marketUniverseHas38InstrumentsAndEnforcesOrphanAndCustodialRules() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val nonOrphanTeen = SimulationEngine.createNewLife(
+            firstName = "Lina",
+            lastName = "Park",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.AFFLUENT,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = 701
+        ).copy(ageMonths = 13 * 12, money = 50_000.0)
+
+        assertEquals(38, nonOrphanTeen.market.instruments.size)
+        assertEquals(8, nonOrphanTeen.market.instruments.count { it.assetClass == MarketAssetClass.BLUE_CHIP })
+        assertEquals(6, nonOrphanTeen.market.instruments.count { it.assetClass == MarketAssetClass.PENNY_STOCK })
+        assertEquals(6, nonOrphanTeen.market.instruments.count { it.assetClass == MarketAssetClass.ETF_FUND })
+        assertEquals(6, nonOrphanTeen.market.instruments.count { it.assetClass == MarketAssetClass.BOND })
+        assertEquals(8, nonOrphanTeen.market.instruments.count { it.assetClass == MarketAssetClass.CRYPTO })
+        assertEquals(4, nonOrphanTeen.market.instruments.count { it.assetClass == MarketAssetClass.COMMODITY })
+
+        // Non-orphan at age 13 needs parental approval
+        assertEquals(TradingAccessStatus.NEEDS_PARENTAL_APPROVAL, MarketEngine.accessStatus(nonOrphanTeen))
+        assertFalse(MarketEngine.canTradeClass(nonOrphanTeen, MarketAssetClass.BLUE_CHIP))
+
+        // Force approval -> safe classes allowed, Crypto/Penny/Commodities locked until 18
+        val approved = (0..50).map { s -> MarketEngine.requestCustodialApproval(nonOrphanTeen, seed = s).state }
+            .firstOrNull { it.market.custodialApproved }
+        assertNotNull("Expected custodial approval on at least one seed", approved)
+        assertEquals(TradingAccessStatus.CUSTODIAL_APPROVED, MarketEngine.accessStatus(approved!!))
+        assertTrue(MarketEngine.canTradeClass(approved, MarketAssetClass.BOND))
+        assertTrue(MarketEngine.canTradeClass(approved, MarketAssetClass.ETF_FUND))
+        assertTrue(MarketEngine.canTradeClass(approved, MarketAssetClass.BLUE_CHIP))
+        assertFalse(MarketEngine.canTradeClass(approved, MarketAssetClass.CRYPTO))
+        assertFalse(MarketEngine.canTradeClass(approved, MarketAssetClass.PENNY_STOCK))
+        assertFalse(MarketEngine.canTradeClass(approved, MarketAssetClass.COMMODITY))
+
+        // Orphan age 13..17 has NO custodial option at all
+        val orphanTeen = SimulationEngine.createNewLife(
+            firstName = "Ren",
+            lastName = "Sato",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.MODEST,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.RESILIENT),
+            raisedAsOrphan = true,
+            seed = 702
+        ).copy(ageMonths = 15 * 12, money = 20_000.0)
+        assertEquals(TradingAccessStatus.ORPHAN_LOCKED_UNTIL_18, MarketEngine.accessStatus(orphanTeen))
+        val orphanReq = MarketEngine.requestCustodialApproval(orphanTeen, seed = 1).state
+        assertFalse(orphanReq.market.custodialApproved)
+        assertFalse(MarketEngine.canTradeClass(orphanReq, MarketAssetClass.BOND))
+        assertFalse(MarketEngine.canTradeClass(orphanReq, MarketAssetClass.BLUE_CHIP))
+
+        // Age 18 unlocks full market even for orphans
+        val orphanAdult = orphanTeen.copy(ageMonths = 18 * 12)
+        assertEquals(TradingAccessStatus.FULL_ACCESS, MarketEngine.accessStatus(orphanAdult))
+        assertTrue(MarketEngine.canTradeClass(orphanAdult, MarketAssetClass.CRYPTO))
+    }
+
+    @Test
+    fun marketOrdersTaxHarvestingBondMaturityMigrationAndEmigrationFxWork() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val jp = SimulationCatalog.countries.first { it.code == "JP" }
+        var life = SimulationEngine.createNewLife(
+            firstName = "Elena",
+            lastName = "Voss",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.AFFLUENT,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.LUCKY),
+            seed = 808
+        ).copy(ageMonths = 25 * 12, money = 250_000.0)
+
+        // Red Pencil Ledger lowers commission rate
+        val plainFee = MarketEngine.commissionRate(life, emptySet())
+        val ledgerFee = MarketEngine.commissionRate(life, setOf(MemoryKeepsakeIds.RED_PENCIL_LEDGER))
+        assertTrue("Expected ledger fee discount ($ledgerFee < $plainFee)", ledgerFee < plainFee)
+
+        // Buy & sell with short-term capital gain (taxed) vs long-term gain (half tax rate)
+        val bought = MarketEngine.buyMarket(life, "bc_kuro", 10_000.0).state
+        val pos = bought.market.positionFor("bc_kuro")!!
+        val doubledInst = bought.market.instruments.map { if (it.id == "bc_kuro") it.copy(priceJpy = it.priceJpy * 2.0) else it }
+        val stSold = MarketEngine.sellMarket(
+            bought.copy(market = bought.market.copy(instruments = doubledInst)),
+            "bc_kuro",
+            pos.units
+        ).state
+        val ltSold = MarketEngine.sellMarket(
+            bought.copy(ageMonths = bought.ageMonths + 14, market = bought.market.copy(instruments = doubledInst)),
+            "bc_kuro",
+            pos.units
+        ).state
+        assertTrue("Long-term gain tax should be lower than short-term gain tax", ltSold.market.stats.taxesPaidJpy < stSold.market.stats.taxesPaidJpy)
+
+        // Legacy AssetCategory.INVESTMENT migrates seamlessly into live positions without value loss
+        val legacyInv = AssetItem("inv_etf_old", "Global Equity Index ETF", AssetCategory.INVESTMENT, 12_000.0, 0.08, 0.0)
+        val preMigration = life.copy(assets = listOf(legacyInv), market = life.market.copy(positions = emptyList()))
+        val migrated = MarketEngine.ensureInitialized(preMigration, seed = 10)
+        assertTrue(migrated.assets.isEmpty())
+        assertEquals(1, migrated.market.positions.size)
+        assertEquals(12_000.0, migrated.marketPortfolioValueLocal, 1.0)
+
+        // Emigration keeps JPY market portfolio value invariant
+        val preEmigrateJpy = bought.market.totalValueJpy()
+        val relocated = SimulationEngine.emigrateToCountry(bought.copy(money = 250_000.0), jp).state
+        assertEquals(preEmigrateJpy, relocated.market.totalValueJpy(), 0.01)
+
+        // Bond maturity returns principal once and removes position
+        val bondBuy = MarketEngine.buyMarket(life, "bnd_tshort", 5_000.0).state
+        val matured = MarketEngine.tick(
+            state = bondBuy,
+            newAgeMonths = bondBuy.ageMonths + 24,
+            stepMonths = 12,
+            ageLabel = "Year 27",
+            bypassEvents = true,
+            activeKeepsakes = emptySet(),
+            r = kotlin.random.Random(12)
+        )
+        assertNull("2Y bond should mature and close", matured.market.positionFor("bnd_tshort"))
+        assertTrue(matured.moneyLocal > bondBuy.money)
+
+        // Limit Buy & DCA execute safely on tick
+        val kuroPxLocal = SimulationEngine.fromJpy(life.market.instrumentById("bc_kuro")!!.priceJpy, us)
+        val ordered = MarketEngine.placeOrder(life, "bc_kuro", MarketOrderType.LIMIT_BUY, kuroPxLocal * 5.0, 2_000.0).state
+        val withDca = MarketEngine.setDcaPlan(ordered, "etf_world", 1_200.0).state
+        val afterTick = SimulationEngine.advanceStep(withDca, godMode = true, seed = 99, bypassEvents = true).state
+        assertNotNull("Limit buy should fill", afterTick.market.positionFor("bc_kuro"))
+        assertNotNull("DCA should buy ETF", afterTick.market.positionFor("etf_world"))
+        assertTrue("Pending limit buy should be removed after fill", afterTick.market.pendingOrders.isEmpty())
+
+        // Advisor hiring works when meeting net worth floor
+        val withAdvisor = MarketEngine.hireAdvisor(life, AdvisorTier.BOUTIQUE, seed = 7).state
+        assertNotNull(withAdvisor.market.advisor)
+        assertEquals(AdvisorTier.BOUTIQUE, withAdvisor.market.advisor!!.tier)
+    }
 }

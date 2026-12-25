@@ -277,12 +277,15 @@ data class LifeState(
     val droppedOutFromStage: EducationLevel? = null,
     val pendingDecisionQueue: List<PendingDecision> = emptyList(),
     val generalDecisionMonthsLog: List<Int> = emptyList(),
-    val recentDecisionIds: List<String> = emptyList()
+    val recentDecisionIds: List<String> = emptyList(),
+    val market: MarketState = MarketState()
 ) {
     val fullName: String get() = "$firstName $lastName"
     val ageYears: Int get() = ageMonths / 12
     val remainingMonths: Int get() = ageMonths % 12
-    val totalAssetValue: Double get() = assets.sumOf { it.value }
+    val marketPortfolioValueLocal: Double
+        get() = market.totalValueJpy() * (100.0 / country.fxPercent.coerceAtLeast(0.01))
+    val totalAssetValue: Double get() = assets.sumOf { it.value } + marketPortfolioValueLocal
     val netWorth: Double get() = money + totalAssetValue - studentLoanBalance
     val minRewindAgeMonths: Int get() = maxOf(startedAtAgeMonths, ageMonths - 60)
     val livingParents: List<RelationshipPerson>

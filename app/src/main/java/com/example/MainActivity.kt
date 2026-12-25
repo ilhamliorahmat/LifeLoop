@@ -390,7 +390,20 @@ private fun LifeLoopRoot(
                                                 onBuyAsset = { asset -> viewModel.buyAsset(asset) },
                                                 onSellAsset = { assetId -> viewModel.sellAsset(assetId) },
                                                 onActivateKeepsake = { id, replaceId -> viewModel.activateKeepsake(id, replaceId) },
-                                                onDeactivateKeepsake = { id -> viewModel.deactivateKeepsake(id) }
+                                                onDeactivateKeepsake = { id -> viewModel.deactivateKeepsake(id) },
+                                                onRequestCustodial = { viewModel.requestCustodialApproval() },
+                                                onBuyMarket = { id, cash -> viewModel.buyMarket(id, cash) },
+                                                onSellMarket = { id, units -> viewModel.sellMarket(id, units) },
+                                                onPlaceOrder = { id, type, px, qty, all -> viewModel.placeMarketOrder(id, type, px, qty, all) },
+                                                onCancelOrder = { orderId -> viewModel.cancelMarketOrder(orderId) },
+                                                onSetDca = { id, annual -> viewModel.setMarketDca(id, annual) },
+                                                onRemoveDca = { planId -> viewModel.removeMarketDca(planId) },
+                                                onToggleWatchlist = { id -> viewModel.toggleWatchlist(id) },
+                                                onToggleDrip = { id -> viewModel.toggleDrip(id) },
+                                                onHireAdvisor = { tier -> viewModel.hireAdvisor(tier) },
+                                                onFireAdvisor = { viewModel.fireAdvisor() },
+                                                onUpdateAdvisor = { strat, auto -> viewModel.updateAdvisorSettings(strat, auto) },
+                                                onAskMarketOpinion = { id -> viewModel.askMarketOpinion(id) }
                                             )
                                             MainTab.SOCIAL -> RelationshipsScreen(
                                                 life = currentLife,
