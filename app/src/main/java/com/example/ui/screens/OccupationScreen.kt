@@ -21,6 +21,8 @@ import com.example.domain.model.EducationLevel
 import com.example.domain.model.EnrollmentFunding
 import com.example.domain.model.LifeState
 import com.example.domain.model.WalletState
+import androidx.compose.ui.text.style.TextAlign
+import com.example.ui.components.AutoSizeText
 import com.example.ui.components.HigherEdCampusDialog
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -146,7 +148,7 @@ fun OccupationScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
+                                    AutoSizeText(
                                         text = "Student Loan: ${SimulationEngine.formatMoney(life.studentLoanBalance, life.country.currencySymbol)}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.error
@@ -263,11 +265,12 @@ fun OccupationScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            SimulationEngine.formatMoney(localizedSalary, life.country.currencySymbol),
+                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(max = 128.dp)) {
+                        AutoSizeText(
+                            text = SimulationEngine.formatMoney(localizedSalary, life.country.currencySymbol),
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.End
                         )
                         Text(
                             if (qualified) "Eligible" else "Locked",

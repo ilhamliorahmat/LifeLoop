@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.engine.SimulationCatalog
 import com.example.domain.engine.SimulationEngine
+import com.example.ui.components.AutoSizeText
 import com.example.domain.model.AdvisorStrategy
 import com.example.domain.model.AdvisorTier
 import com.example.domain.model.AssetCategory
@@ -128,19 +129,19 @@ fun AssetsScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(12.dp)) {
                 Text("Net Worth Summary", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    SimulationEngine.formatMoney(life.netWorth, life.country.currencySymbol),
+                AutoSizeText(
+                    text = SimulationEngine.formatMoney(life.netWorth, life.country.currencySymbol),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Text(
-                    SimulationEngine.formatQuickComparison(life.netWorth, life.country),
+                AutoSizeText(
+                    text = SimulationEngine.formatQuickComparison(life.netWorth, life.country),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.secondary
                 )
-                Text(
-                    "Cash: ${SimulationEngine.formatMoney(life.money, life.country.currencySymbol)} · Market: ${SimulationEngine.formatMoney(life.marketPortfolioValueLocal, life.country.currencySymbol)} · Property: ${SimulationEngine.formatMoney(life.assets.sumOf { it.value }, life.country.currencySymbol)}",
+                AutoSizeText(
+                    text = "Cash: ${SimulationEngine.formatMoney(life.money, life.country.currencySymbol)} · Market: ${SimulationEngine.formatMoney(life.marketPortfolioValueLocal, life.country.currencySymbol)} · Property: ${SimulationEngine.formatMoney(life.assets.sumOf { it.value }, life.country.currencySymbol)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

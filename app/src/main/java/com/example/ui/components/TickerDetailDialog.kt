@@ -28,6 +28,7 @@ import com.example.domain.model.MarketOrderType
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.EmeraldPrimary
+import java.util.Locale
 import kotlin.math.abs
 
 @Composable
@@ -62,7 +63,7 @@ fun TickerDetailDialog(
     var sellUnitsText by remember(instrument.id) { mutableStateOf("") }
     var orderType by remember { mutableStateOf(MarketOrderType.LIMIT_BUY) }
     var orderPriceText by remember(instrument.id) {
-        mutableStateOf(String.format("%.2f", livePriceLocal * 0.90))
+        mutableStateOf(String.format(Locale.US, "%.5f", livePriceLocal * 0.90))
     }
     var orderSizeText by remember(instrument.id) { mutableStateOf("") }
     var dcaAnnualText by remember(instrument.id) { mutableStateOf("") }
@@ -133,15 +134,15 @@ fun TickerDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
-                        Text(
-                            text = if (instrument.isDelisted) "Delisted" else SimulationEngine.formatMoney(livePriceLocal, sym),
+                    Column(modifier = Modifier.weight(1f)) {
+                        AutoSizeText(
+                            text = if (instrument.isDelisted) "Delisted" else SimulationEngine.formatTradeMoney(livePriceLocal, sym),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         val sign = if (isPos) "+" else "-"
                         Text(
-                            text = if (instrument.isDelisted) "Halted" else "$sign${String.format("%.2f", abs(changePct))}% last tick",
+                            text = if (instrument.isDelisted) "Halted" else "$sign${String.format(Locale.US, "%.2f", abs(changePct))}% last tick",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = changeColor
@@ -208,13 +209,13 @@ fun TickerDetailDialog(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.padding(10.dp)
                         ) {
-                            Text(
-                                "Owned: ${MarketEngine.formatUnits(pos.units)} ${pos.symbol} (${SimulationEngine.formatMoney(valueLocal, sym)})",
+                            AutoSizeText(
+                                text = "Owned: ${MarketEngine.formatUnits(pos.units)} ${pos.symbol} (${SimulationEngine.formatMoney(valueLocal, sym)})",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            Text(
-                                "Avg ${SimulationEngine.formatMoney(SimulationEngine.fromJpy(pos.avgCostJpy, country), sym)} · P&L ${if (pnlPos) "+" else "-"}${SimulationEngine.formatMoney(abs(pnlLocal), sym)}",
+                            AutoSizeText(
+                                text = "Avg ${SimulationEngine.formatTradeMoney(SimulationEngine.fromJpy(pos.avgCostJpy, country), sym)} · P&L ${if (pnlPos) "+" else "-"}${SimulationEngine.formatMoney(abs(pnlLocal), sym)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (pnlPos) EmeraldPrimary else CrimsonAlert
                             )
@@ -272,8 +273,8 @@ fun TickerDetailDialog(
 
                     when (actionTab) {
                         0 -> {
-                            Text(
-                                "Available: ${SimulationEngine.formatMoney(life.money, sym)} · Fee ${(MarketEngine.commissionRate(life, activeKeepsakes) * 1000).toInt() / 10.0}%",
+                            AutoSizeText(
+                                text = "Available: ${SimulationEngine.formatMoney(life.money, sym)} · Fee ${(MarketEngine.commissionRate(life, activeKeepsakes) * 1000).toInt() / 10.0}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -282,7 +283,7 @@ fun TickerDetailDialog(
                                     OutlinedButton(
                                         onClick = {
                                             val v = life.money * pct
-                                            buyAmountText = String.format("%.0f", v)
+                                            buyAmountText = String.format(Locale.US, "%.5f", v).trimEnd('0').trimEnd('.')
                                         },
                                         contentPadding = PaddingValues(horizontal = 4.dp),
                                         modifier = Modifier
@@ -293,7 +294,7 @@ fun TickerDetailDialog(
                             }
                             OutlinedTextField(
                                 value = buyAmountText,
-                                onValueChange = { buyAmountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                onValueChange = { buyAmountText = MarketEngine.sanitizeDecimalInput(it, 5) },
                                 label = { Text("Cash to invest ($sym)") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -318,7 +319,7 @@ fun TickerDetailDialog(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                     listOf(0.25 to "25%", 0.50 to "50%", 1.0 to "All").forEach { (pct, lbl) ->
                                         OutlinedButton(
-                                            onClick = { sellUnitsText = (pos.units * pct).toString() },
+                                            onClick = { sellUnitsText = String.format(Locale.US, "%.5f", pos.units * pct) },
                                             contentPadding = PaddingValues(horizontal = 4.dp),
                                             modifier = Modifier
                                                 .weight(1f)
@@ -328,7 +329,7 @@ fun TickerDetailDialog(
                                 }
                                 OutlinedTextField(
                                     value = sellUnitsText,
-                                    onValueChange = { sellUnitsText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    onValueChange = { sellUnitsText = MarketEngine.sanitizeDecimalInput(it, 5) },
                                     label = { Text("Units to sell (max ${MarketEngine.formatUnits(pos.units)})") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -356,7 +357,8 @@ fun TickerDetailDialog(
                                         onClick = {
                                             orderType = t
                                             orderPriceText = String.format(
-                                                "%.2f",
+                                                Locale.US,
+                                                "%.5f",
                                                 livePriceLocal * when (t) {
                                                     MarketOrderType.LIMIT_BUY -> 0.88
                                                     MarketOrderType.TAKE_PROFIT -> 1.25
@@ -371,7 +373,7 @@ fun TickerDetailDialog(
                             }
                             OutlinedTextField(
                                 value = orderPriceText,
-                                onValueChange = { orderPriceText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                onValueChange = { orderPriceText = MarketEngine.sanitizeDecimalInput(it, 5) },
                                 label = { Text("Trigger price ($sym)") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -380,7 +382,7 @@ fun TickerDetailDialog(
                             if (orderType == MarketOrderType.LIMIT_BUY) {
                                 OutlinedTextField(
                                     value = orderSizeText,
-                                    onValueChange = { orderSizeText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                    onValueChange = { orderSizeText = MarketEngine.sanitizeDecimalInput(it, 5) },
                                     label = { Text("Cash budget ($sym)") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -418,7 +420,7 @@ fun TickerDetailDialog(
                             )
                             OutlinedTextField(
                                 value = dcaAnnualText,
-                                onValueChange = { dcaAnnualText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                onValueChange = { dcaAnnualText = MarketEngine.sanitizeDecimalInput(it, 5) },
                                 label = { Text("Annual auto-invest amount ($sym/yr)") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

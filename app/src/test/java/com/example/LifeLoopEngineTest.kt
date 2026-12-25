@@ -1396,5 +1396,50 @@ class LifeLoopEngineTest {
         assertNotNull("Player should keep purchased stock", run2.market.positionFor("bc_kuro"))
         assertNotNull("Player should keep purchased crypto", run2.market.positionFor(cryptoId))
     }
+
+    @Test
+    fun extendedMoneyTiersAndFiveDecimalTradePrecisionWork() {
+        // 10 short-word tiers above Trillion
+        assertEquals("$1.50Quad", SimulationEngine.formatMoney(1.5e15, "$"))
+        assertEquals("$2.34Quin", SimulationEngine.formatMoney(2.34e18, "$"))
+        assertEquals("$3.45Sext", SimulationEngine.formatMoney(3.45e21, "$"))
+        assertEquals("$4.56Sept", SimulationEngine.formatMoney(4.56e24, "$"))
+        assertEquals("$5.67Oct", SimulationEngine.formatMoney(5.67e27, "$"))
+        assertEquals("$6.78Non", SimulationEngine.formatMoney(6.78e30, "$"))
+        assertEquals("$7.89Dec", SimulationEngine.formatMoney(7.89e33, "$"))
+        assertEquals("$8.90Undec", SimulationEngine.formatMoney(8.90e36, "$"))
+        assertEquals("$9.12Duodec", SimulationEngine.formatMoney(9.12e39, "$"))
+        assertEquals("$1.23Tredec", SimulationEngine.formatMoney(1.23e42, "$"))
+
+        // Negative values, rounding rollover, scientific fallback, and non-finite guards
+        assertEquals("-$4.20Quad", SimulationEngine.formatMoney(-4.2e15, "$"))
+        assertEquals("$1.00Quad", SimulationEngine.formatMoney(999_999_999_999_999.0, "$"))
+        assertEquals("$1.00e+45", SimulationEngine.formatMoney(1.0e45, "$"))
+        assertEquals("$0", SimulationEngine.formatMoney(Double.NaN, "$"))
+        assertEquals("$∞", SimulationEngine.formatMoney(Double.POSITIVE_INFINITY, "$"))
+        assertEquals("-$∞", SimulationEngine.formatMoney(Double.NEGATIVE_INFINITY, "$"))
+
+        // 5-decimal trade pricing below 1M and Option 2 compacting at 1M+
+        assertEquals("$0.01234", SimulationEngine.formatTradeMoney(0.01234, "$"))
+        assertEquals("$142.50891", SimulationEngine.formatTradeMoney(142.50891, "$"))
+        assertEquals("$12,345.67890", SimulationEngine.formatTradeMoney(12_345.6789, "$"))
+        assertEquals("-$0.00045", SimulationEngine.formatTradeMoney(-0.00045, "$"))
+        assertEquals("$2.50Quad", SimulationEngine.formatTradeMoney(2.5e15, "$"))
+        assertEquals("$0.00000", SimulationEngine.formatTradeMoney(Double.NaN, "$"))
+        assertEquals("$0.00000", SimulationEngine.formatTradeMoney(-0.0, "$"))
+
+        // 5-decimal unit formatting across all magnitudes
+        assertEquals("125.50000", MarketEngine.formatUnits(125.5))
+        assertEquals("12.34568", MarketEngine.formatUnits(12.345678))
+        assertEquals("0.00123", MarketEngine.formatUnits(0.001234))
+        assertEquals("0.00000", MarketEngine.formatUnits(Double.NaN))
+        assertEquals("∞", MarketEngine.formatUnits(Double.POSITIVE_INFINITY))
+
+        // Input sanitization: max 1 dot and max 5 decimal digits
+        assertEquals("12.34567", MarketEngine.sanitizeDecimalInput("12.3.456789", 5))
+        assertEquals(".12345", MarketEngine.sanitizeDecimalInput(".1234567", 5))
+        assertEquals("4500", MarketEngine.sanitizeDecimalInput("$4,500abc", 5))
+    }
 }
+
 

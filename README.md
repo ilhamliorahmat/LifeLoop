@@ -2,7 +2,7 @@
 
 Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
 
-**Current Version:** `0.2.0.1 (Beta)`
+**Current Version:** `0.2.0.2 (Beta)`
 
 ## Features
 
@@ -49,6 +49,7 @@ During active early development, builds use the **`0.1.x.x / 0.2.x.x (Beta)`** t
 
 ### Recent Milestones
 
+- **`0.2.0.2 (Beta)`:** Extended `SimulationEngine.formatMoney` with 10 short-word tiers above Trillion (`Quad`, `Quin`, `Sext`, `Sept`, `Oct`, `Non`, `Dec`, `Undec`, `Duodec`, `Tredec`, up to `10^42`) with rounding rollover, non-finite guards, and scientific notation fallback above `999.99Tredec`. Added reusable `AutoSizeText` across the HUD balance, Market, Portfolio, Ticker Detail, Assets, Occupation, and Stats/Legacy screens so large numbers shrink cleanly instead of truncating. Added 5-decimal trade precision (`formatTradeMoney` for prices/avg cost/orders/ledger under `1M`, `%.5f` `formatUnits`, `Locale.US` decimal formatting, and `sanitizeDecimalInput` guarding max 1 decimal point and 5 digits).
 - **`0.2.0.1 (Beta)`:** Switched market ticks to **BitLife-style deterministic seeding** `(lifeId, newAgeMonths, stepMonths)` with isolated insider-tip RNG and news-cap-safe signal generation so Time Machine rewinds replay exact market movements even after buying or selling. Added repo-root `README.md`, removed duplicated entries in `app/README.md`, updated the Assets tab description, and added a **How the Market Works** section.
 - **`0.2.0.0 (Beta)`:** Reworked the economy and trading system into a **BitLife + OpenLifeSim hybrid Trading Desk**: 38 live canonical-FX instruments across 6 classes (Blue-Chip Stocks, Penny Stocks, Funds/ETFs, Bonds, randomized Crypto, Commodities), macro regimes/rates/inflation, 36-tick Line & OHLC charts, Market/Limit/TP/SL/DCA orders, DRIP, FIFO short-term (`taxRate`) vs. long-term (`0.5x taxRate`) capital gains tax with annual tax-loss harvesting, municipal bond tax exemption, 3-tier Financial Advisors, dynamic news desk, NPC opinions, insider-trading Crime/Karma risk, legacy investment migration, and age 13 custodial investing (parental approval for safe classes; orphans unlock at age 18).
 - **`0.1.5.0 (Beta)`:** Overhauled general random events to **100 distinct, age-accurate events** (including strict home/sensory infant and toddler events with zero cash or errand prompts, plus career-field-specific events and senior events). Replaced the 1-event-per-turn cap with an exclusive **4-per-12-month rolling quota** for general events, kept Childhood/Teenage Memory Stories and orphanage/school decisions strictly outside the quota, added a FIFO `pendingDecisionQueue` with an `Event 1 of N` badge on the decision card, and added an 18-event repeat cooldown.

@@ -269,7 +269,7 @@ object MarketEngine {
             )
         )
         val unitText = formatUnits(units)
-        val eventDesc = "Bought $unitText ${inst.symbol} for ${SimulationEngine.formatMoney(spendLocal, sym)}."
+        val eventDesc = "Bought $unitText ${inst.symbol} for ${SimulationEngine.formatTradeMoney(spendLocal, sym)}."
         return SimulationResult(
             withEvent(updatedState.copy(peakNetWorth = max(updatedState.peakNetWorth, updatedState.netWorth)), EventCategory.FINANCE, "Bought ${inst.symbol}", eventDesc),
             soundCue = SoundCue.TAP
@@ -413,7 +413,7 @@ object MarketEngine {
             )
         )
         val sign = if (pnlLocal >= 0.0) "+" else "-"
-        val desc = "Sold ${formatUnits(sellUnits)} ${inst.symbol} for ${SimulationEngine.formatMoney(netProceedsLocal, sym)} (P&L $sign${SimulationEngine.formatMoney(abs(pnlLocal), sym)})."
+        val desc = "Sold ${formatUnits(sellUnits)} ${inst.symbol} for ${SimulationEngine.formatTradeMoney(netProceedsLocal, sym)} (P&L $sign${SimulationEngine.formatTradeMoney(abs(pnlLocal), sym)})."
         return SimulationResult(
             withEvent(
                 updatedState.copy(peakNetWorth = max(updatedState.peakNetWorth, updatedState.netWorth)),
@@ -460,7 +460,7 @@ object MarketEngine {
             createdAgeMonths = ensured.ageMonths
         )
         val sym = ensured.country.currencySymbol
-        val desc = "${type.label} set on ${inst.symbol} at ${SimulationEngine.formatMoney(targetPriceLocal, sym)}."
+        val desc = "${type.label} set on ${inst.symbol} at ${SimulationEngine.formatTradeMoney(targetPriceLocal, sym)}."
         return SimulationResult(
             withEvent(ensured.copy(market = ensured.market.copy(pendingOrders = ensured.market.pendingOrders + order)), EventCategory.FINANCE, "Order Placed", desc),
             soundCue = SoundCue.TAP
@@ -1288,9 +1288,28 @@ object MarketEngine {
         return state.copy(timeline = (listOf(entry) + state.timeline).take(150))
     }
 
-    fun formatUnits(units: Double): String = when {
-        units >= 100.0 -> String.format("%.1f", units)
-        units >= 1.0 -> String.format("%.3f", units)
-        else -> String.format("%.5f", units)
+    fun formatUnits(units: Double): String {
+        if (units.isNaN()) return "0.00000"
+        if (!units.isFinite()) return "∞"
+        return String.format(java.util.Locale.US, "%.5f", units)
+    }
+
+    fun sanitizeDecimalInput(raw: String, maxDecimals: Int = 5): String {
+        val sb = StringBuilder()
+        var dotSeen = false
+        var decimals = 0
+        for (ch in raw) {
+            if (ch.isDigit()) {
+                if (dotSeen) {
+                    if (decimals >= maxDecimals) continue
+                    decimals += 1
+                }
+                sb.append(ch)
+            } else if (ch == '.' && !dotSeen) {
+                dotSeen = true
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
     }
 }

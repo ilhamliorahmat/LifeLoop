@@ -28,11 +28,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.MainTab
@@ -171,13 +174,16 @@ fun LifeLoopTopBar(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.widthIn(max = 148.dp)
+                    ) {
+                        AutoSizeText(
                             text = SimulationEngine.formatMoney(life.money, life.country.currencySymbol),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            textAlign = TextAlign.End
                         )
                         Text(
                             text = "Bank Balance",
@@ -191,6 +197,40 @@ fun LifeLoopTopBar(
             HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
         }
     }
+}
+
+@Composable
+fun AutoSizeText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    style: TextStyle = LocalTextStyle.current,
+    fontWeight: FontWeight? = null,
+    textAlign: TextAlign? = null,
+    minFontSize: TextUnit = 9.sp,
+    stepFactor: Float = 0.9f
+) {
+    val baseSize = if (style.fontSize.isSpecified) style.fontSize else 14.sp
+    var scaledSize by remember(text, baseSize) { mutableStateOf(baseSize) }
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        style = style.copy(fontSize = scaledSize),
+        fontWeight = fontWeight,
+        textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        onTextLayout = { result ->
+            if (result.didOverflowWidth && scaledSize.value > minFontSize.value) {
+                val next = (scaledSize.value * stepFactor).coerceAtLeast(minFontSize.value)
+                if (next < scaledSize.value) {
+                    scaledSize = next.sp
+                }
+            }
+        }
+    )
 }
 
 @Composable

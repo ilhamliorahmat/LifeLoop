@@ -21,6 +21,8 @@ import com.example.domain.engine.SimulationEngine
 import com.example.domain.model.AppSettings
 import com.example.domain.model.LegacySummary
 import com.example.domain.model.LifeState
+import androidx.compose.ui.text.style.TextAlign
+import com.example.ui.components.AutoSizeText
 import com.example.ui.components.AvatarView
 import com.example.ui.components.StatProgressRow
 import com.example.ui.components.StatTrajectoryChart
@@ -98,7 +100,10 @@ fun StatsLegacyScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(16.dp)) {
                     Text("Lifetime Summary", style = MaterialTheme.typography.titleMedium)
-                    Text("Peak Net Worth: ${SimulationEngine.formatMoney(life.peakNetWorth, life.country.currencySymbol)}", style = MaterialTheme.typography.bodyMedium)
+                    AutoSizeText(
+                        text = "Peak Net Worth: ${SimulationEngine.formatMoney(life.peakNetWorth, life.country.currencySymbol)}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     Text("Highest Role: ${life.highestCareerTitle}", style = MaterialTheme.typography.bodyMedium)
                     Text("Fame: ${life.fame}% · Followers: ${life.followers}", style = MaterialTheme.typography.bodyMedium)
                     Text("Achievements Unlocked: ${life.achievementsUnlocked.size} / 5", style = MaterialTheme.typography.bodyMedium)
@@ -211,10 +216,12 @@ fun StatsLegacyScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            SimulationEngine.formatMoney(legacy.peakNetWorth, legacy.currencySymbol),
+                        AutoSizeText(
+                            text = SimulationEngine.formatMoney(legacy.peakNetWorth, legacy.currencySymbol),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(max = 128.dp)
                         )
                     }
                 }

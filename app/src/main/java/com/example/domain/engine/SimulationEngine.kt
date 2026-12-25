@@ -2315,15 +2315,56 @@ object SimulationEngine {
             description = desc
         )
 
+    private data class MoneyTier(val threshold: Double, val suffix: String, val decimals: Int)
+
+    private val moneyTiers = listOf(
+        MoneyTier(1_000.0, "K", 1),
+        MoneyTier(1_000_000.0, "M", 2),
+        MoneyTier(1_000_000_000.0, "B", 2),
+        MoneyTier(1_000_000_000_000.0, "T", 2),
+        MoneyTier(1_000_000_000_000_000.0, "Quad", 2),
+        MoneyTier(1e18, "Quin", 2),
+        MoneyTier(1e21, "Sext", 2),
+        MoneyTier(1e24, "Sept", 2),
+        MoneyTier(1e27, "Oct", 2),
+        MoneyTier(1e30, "Non", 2),
+        MoneyTier(1e33, "Dec", 2),
+        MoneyTier(1e36, "Undec", 2),
+        MoneyTier(1e39, "Duodec", 2),
+        MoneyTier(1e42, "Tredec", 2)
+    )
+
     fun formatMoney(amount: Double, symbol: String = "$"): String {
+        if (amount.isNaN()) return "${symbol}0"
+        val sign = if (amount < 0.0) "-" else ""
+        if (!amount.isFinite()) return "$sign${symbol}∞"
         val absVal = kotlin.math.abs(amount)
-        val sign = if (amount < 0) "-" else ""
-        return when {
-            absVal >= 1_000_000_000_000.0 -> "$sign$symbol${String.format(Locale.US, "%.2f", absVal / 1_000_000_000_000.0)}T"
-            absVal >= 1_000_000_000.0 -> "$sign$symbol${String.format(Locale.US, "%.2f", absVal / 1_000_000_000.0)}B"
-            absVal >= 1_000_000.0 -> "$sign$symbol${String.format(Locale.US, "%.2f", absVal / 1_000_000.0)}M"
-            absVal >= 10_000.0 -> "$sign$symbol${String.format(Locale.US, "%.1f", absVal / 1_000.0)}K"
-            else -> "$sign$symbol${String.format(Locale.US, "%,d", absVal.roundToInt())}"
+        if (absVal < 10_000.0) {
+            return "$sign$symbol${String.format(Locale.US, "%,d", absVal.roundToInt())}"
         }
+        var tierIdx = moneyTiers.indexOfLast { absVal >= it.threshold }.coerceAtLeast(0)
+        while (tierIdx < moneyTiers.size) {
+            val tier = moneyTiers[tierIdx]
+            val scaled = absVal / tier.threshold
+            val formatted = String.format(Locale.US, "%.${tier.decimals}f", scaled)
+            val rounded = formatted.toDoubleOrNull() ?: scaled
+            if (rounded >= 1000.0) {
+                tierIdx += 1
+                continue
+            }
+            return "$sign$symbol$formatted${tier.suffix}"
+        }
+        return "$sign$symbol${String.format(Locale.US, "%.2e", absVal)}"
+    }
+
+    fun formatTradeMoney(amount: Double, symbol: String = "$"): String {
+        if (amount.isNaN()) return "${symbol}0.00000"
+        val sign = if (amount < 0.0) "-" else ""
+        if (!amount.isFinite()) return "$sign${symbol}∞"
+        val absVal = kotlin.math.abs(amount)
+        if (absVal >= 1_000_000.0) {
+            return formatMoney(amount, symbol)
+        }
+        return "$sign$symbol${String.format(Locale.US, "%,.5f", absVal)}"
     }
 }

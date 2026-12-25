@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.domain.engine.MarketAdvisor
 import com.example.domain.engine.MarketEngine
@@ -33,6 +34,7 @@ import com.example.domain.model.LifeState
 import com.example.domain.model.MarketAssetClass
 import com.example.domain.model.MarketInstrument
 import com.example.domain.model.NewsSentiment
+import com.example.ui.components.AutoSizeText
 import com.example.ui.components.MarketSparkline
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonAlert
@@ -280,14 +282,15 @@ fun MarketTabContent(
                             isPositive = isPos,
                             modifier = Modifier.width(56.dp).height(28.dp)
                         )
-                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(0.9f)) {
-                            Text(
-                                SimulationEngine.formatMoney(localPx, sym),
+                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1.05f)) {
+                            AutoSizeText(
+                                text = SimulationEngine.formatTradeMoney(localPx, sym),
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.End
                             )
                             Text(
-                                "${if (isPos) "+" else "-"}${String.format("%.1f", abs(pct))}%",
+                                "${if (isPos) "+" else "-"}${String.format(java.util.Locale.US, "%.1f", abs(pct))}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isPos) EmeraldPrimary else CrimsonAlert
@@ -335,29 +338,39 @@ fun PortfolioTabContent(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(14.dp)) {
                     Text("Market Portfolio", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(SimulationEngine.formatMoney(portLocal, sym), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Column {
+                    AutoSizeText(
+                        text = SimulationEngine.formatMoney(portLocal, sym),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Unrealized", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                "${if (unrealLocal >= 0) "+" else "-"}${SimulationEngine.formatMoney(abs(unrealLocal), sym)}",
+                            AutoSizeText(
+                                text = "${if (unrealLocal >= 0) "+" else "-"}${SimulationEngine.formatMoney(abs(unrealLocal), sym)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (unrealLocal >= 0) EmeraldPrimary else CrimsonAlert
                             )
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Realized", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                "${if (realLocal >= 0) "+" else "-"}${SimulationEngine.formatMoney(abs(realLocal), sym)}",
+                            AutoSizeText(
+                                text = "${if (realLocal >= 0) "+" else "-"}${SimulationEngine.formatMoney(abs(realLocal), sym)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (realLocal >= 0) EmeraldPrimary else CrimsonAlert
                             )
                         }
-                        Column(horizontalAlignment = Alignment.End) {
+                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
                             Text("Div & Coupons", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("+${SimulationEngine.formatMoney(divLocal, sym)}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                            AutoSizeText(
+                                text = "+${SimulationEngine.formatMoney(divLocal, sym)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldPrimary,
+                                textAlign = TextAlign.End
+                            )
                         }
                     }
                     Text(
@@ -405,17 +418,28 @@ fun PortfolioTabContent(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().padding(12.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${pos.symbol} · ${MarketEngine.formatUnits(pos.units)} units", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Column(modifier = Modifier.weight(1.2f)) {
+                            AutoSizeText(
+                                text = "${pos.symbol} · ${MarketEngine.formatUnits(pos.units)} units",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
                             val matureNote = pos.bondMaturesAtAgeMonths?.let { " · Matures Yr ${it / 12}" } ?: ""
                             Text("${pos.name}${if (pos.dripEnabled) " · DRIP" else ""}$matureNote", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(SimulationEngine.formatMoney(valLocal, sym), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            Text(
-                                "${if (isPos) "+" else "-"}${SimulationEngine.formatMoney(abs(pnl), sym)}",
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(0.9f)) {
+                            AutoSizeText(
+                                text = SimulationEngine.formatMoney(valLocal, sym),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.End
+                            )
+                            AutoSizeText(
+                                text = "${if (isPos) "+" else "-"}${SimulationEngine.formatMoney(abs(pnl), sym)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isPos) EmeraldPrimary else CrimsonAlert
+                                color = if (isPos) EmeraldPrimary else CrimsonAlert,
+                                textAlign = TextAlign.End
                             )
                         }
                     }
@@ -434,7 +458,11 @@ fun PortfolioTabContent(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("${order.type.label}: ${order.symbol}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            Text("Target ${SimulationEngine.formatMoney(targetLocal, sym)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AutoSizeText(
+                                text = "Target ${SimulationEngine.formatTradeMoney(targetLocal, sym)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         IconButton(onClick = { onCancelOrder(order.id) }) {
                             Icon(Icons.Filled.Close, contentDescription = "Cancel order")
@@ -525,7 +553,7 @@ fun PortfolioTabContent(
                 val amtLocal = SimulationEngine.fromJpy(row.amountJpy, country)
                 val notePart = if (row.note.isNotBlank()) " · ${row.note}" else ""
                 Text(
-                    "${row.ageLabel}: ${row.action} ${row.symbol} ${SimulationEngine.formatMoney(amtLocal, sym)}$notePart",
+                    "${row.ageLabel}: ${row.action} ${row.symbol} ${SimulationEngine.formatTradeMoney(amtLocal, sym)}$notePart",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
