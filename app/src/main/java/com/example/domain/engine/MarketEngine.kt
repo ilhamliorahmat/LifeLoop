@@ -787,8 +787,11 @@ object MarketEngine {
             val nextSignal = if (r.nextDouble() < 0.20 * fractionOfYear) {
                 if (r.nextDouble() < 0.52) 0.08 + r.nextDouble() * 0.10 else -(0.07 + r.nextDouble() * 0.10)
             } else 0.0
-            if (nextSignal != 0.0 && news.size < MarketCatalog.NEWS_CAP * 2) {
-                news.add(0, MarketNews.generateTickerNews(inst, nextSignal > 0.0, newAgeMonths, ageLabel, state.skills.finance, hasLedger, r))
+            if (nextSignal != 0.0) {
+                val tickerNews = MarketNews.generateTickerNews(inst, nextSignal > 0.0, newAgeMonths, ageLabel, state.skills.finance, hasLedger, r)
+                if (news.size < MarketCatalog.NEWS_CAP * 2) {
+                    news.add(0, tickerNews)
+                }
             }
             inst.copy(
                 prevPriceJpy = open,
@@ -1062,35 +1065,39 @@ object MarketEngine {
         // 8. Rare Insider Trading Tip Decision (adults 18+ outside prison, outside general 4/12mo quota)
         var insiderDecision: PendingDecision? = null
         if (!bypassEvents && newYears >= MarketCatalog.FULL_TRADING_MIN_AGE && state.prisonMonthsRemaining == 0 && workingState.money >= SimulationEngine.localCostFromUsd(2_500.0, state.country)) {
-            if (workingState.market.activeInsiderTip == null && r.nextDouble() < 0.045 * fractionOfYear) {
-                val candidates = workingState.market.instruments.filter { !it.isDelisted && (it.assetClass == MarketAssetClass.BLUE_CHIP || it.assetClass == MarketAssetClass.PENNY_STOCK) }
-                if (candidates.isNotEmpty()) {
-                    val target = candidates.random(r)
-                    val bullish = r.nextBoolean()
-                    val mag = 22 + r.nextInt(28)
-                    val suggestedJpy = SimulationEngine.toJpy(workingState.money * 0.30, state.country)
-                    val tip = InsiderTipState(
-                        id = UUID.randomUUID().toString(),
-                        instrumentId = target.id,
-                        symbol = target.symbol,
-                        name = target.name,
-                        bullish = bullish,
-                        magnitudePct = mag,
-                        suggestedCashJpy = suggestedJpy,
-                        accuracyChance = if (hasLedger) 0.85 else 0.72
-                    )
-                    workingState = workingState.copy(market = workingState.market.copy(activeInsiderTip = tip))
-                    val dirWord = if (bullish) "surge" else "drop"
-                    insiderDecision = PendingDecision(
-                        id = "${MarketCatalog.INSIDER_DECISION_PREFIX}${tip.id}",
-                        category = EventCategory.CRIME,
-                        title = "Whispered Insider Tip",
-                        prompt = "A friend inside ${target.name} whispers ${target.symbol} will $dirWord ~${mag}% before next earnings.",
-                        choices = listOf(
-                            DecisionChoice("act", "Trade on the Tip", "High payout, risks regulator fine or prison", "Illegal"),
-                            DecisionChoice("decline", "Decline & Report", "+Karma, clean record", "Safe")
+            if (workingState.market.activeInsiderTip == null) {
+                val insiderSeed = (((state.lifeId.hashCode() * 31) + newAgeMonths) * 31 + stepMonths) xor 0x5A5A5A5A
+                val insiderRng = Random(insiderSeed)
+                if (insiderRng.nextDouble() < 0.045 * fractionOfYear) {
+                    val candidates = workingState.market.instruments.filter { !it.isDelisted && (it.assetClass == MarketAssetClass.BLUE_CHIP || it.assetClass == MarketAssetClass.PENNY_STOCK) }
+                    if (candidates.isNotEmpty()) {
+                        val target = candidates.random(insiderRng)
+                        val bullish = insiderRng.nextBoolean()
+                        val mag = 22 + insiderRng.nextInt(28)
+                        val suggestedJpy = SimulationEngine.toJpy(workingState.money * 0.30, state.country)
+                        val tip = InsiderTipState(
+                            id = UUID.randomUUID().toString(),
+                            instrumentId = target.id,
+                            symbol = target.symbol,
+                            name = target.name,
+                            bullish = bullish,
+                            magnitudePct = mag,
+                            suggestedCashJpy = suggestedJpy,
+                            accuracyChance = if (hasLedger) 0.85 else 0.72
                         )
-                    )
+                        workingState = workingState.copy(market = workingState.market.copy(activeInsiderTip = tip))
+                        val dirWord = if (bullish) "surge" else "drop"
+                        insiderDecision = PendingDecision(
+                            id = "${MarketCatalog.INSIDER_DECISION_PREFIX}${tip.id}",
+                            category = EventCategory.CRIME,
+                            title = "Whispered Insider Tip",
+                            prompt = "A friend inside ${target.name} whispers ${target.symbol} will $dirWord ~${mag}% before next earnings.",
+                            choices = listOf(
+                                DecisionChoice("act", "Trade on the Tip", "High payout, risks regulator fine or prison", "Illegal"),
+                                DecisionChoice("decline", "Decline & Report", "+Karma, clean record", "Safe")
+                            )
+                        )
+                    }
                 }
             }
         }

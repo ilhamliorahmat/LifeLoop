@@ -626,6 +626,7 @@ object SimulationEngine {
             val newVal = (asset.value * (1.0 + drift)).coerceAtLeast(minAssetValue)
             asset.copy(value = newVal)
         }
+        val marketSeed = ((migratedInput.lifeId.hashCode() * 31) + newAgeMonths) * 31 + stepMonths
         val marketTick = MarketEngine.tick(
             state = migratedInput.copy(
                 money = money,
@@ -637,7 +638,7 @@ object SimulationEngine {
             ageLabel = ageLabel,
             bypassEvents = bypassEvents,
             activeKeepsakes = activeKeepsakes,
-            r = r
+            r = Random(marketSeed)
         )
         money = marketTick.moneyLocal
         newEntries.addAll(marketTick.events)
@@ -1174,6 +1175,15 @@ object SimulationEngine {
                 ),
                 soundCue = SoundCue.MILESTONE
             )
+        }
+
+        if (MarketEngine.isInsiderDecisionId(decision.id)) {
+            val res = MarketEngine.resolveInsiderDecision(
+                state = state.copy(pendingDecision = nextPending, pendingDecisionQueue = nextQueue),
+                choiceId = choiceId,
+                seed = seed
+            )
+            return res
         }
 
         if (MarketEngine.isInsiderDecisionId(decision.id)) {

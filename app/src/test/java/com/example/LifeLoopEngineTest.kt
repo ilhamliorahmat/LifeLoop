@@ -1359,4 +1359,42 @@ class LifeLoopEngineTest {
         assertNotNull(withAdvisor.market.advisor)
         assertEquals(AdvisorTier.BOUTIQUE, withAdvisor.market.advisor!!.tier)
     }
+
+    @Test
+    fun marketRewindAndBuyReplaysExactSamePricesBitLifeStyle() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val snapshot = SimulationEngine.createNewLife(
+            firstName = "Ken",
+            lastName = "Mori",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.AFFLUENT,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = 909
+        ).copy(ageMonths = 25 * 12, money = 250_000.0)
+
+        // First timeline run with seed 111
+        val run1 = SimulationEngine.advanceStep(snapshot, godMode = true, seed = 111, bypassEvents = true).state
+
+        // Simulate Time Machine rewind: buy a blue-chip stock and a crypto coin, then advance with a completely different seed 999
+        val boughtStock = MarketEngine.buyMarket(snapshot, "bc_kuro", 15_000.0).state
+        val cryptoId = boughtStock.market.instruments.first { it.assetClass == MarketAssetClass.CRYPTO }.id
+        val boughtBoth = MarketEngine.buyMarket(boughtStock, cryptoId, 5_000.0).state
+        val run2 = SimulationEngine.advanceStep(boughtBoth, godMode = true, seed = 999, bypassEvents = true).state
+
+        assertEquals(run1.market.regime, run2.market.regime)
+        assertEquals(run1.market.interestRatePct, run2.market.interestRatePct, 0.0)
+        assertEquals(run1.market.inflationPct, run2.market.inflationPct, 0.0)
+        assertEquals(run1.market.instruments.size, run2.market.instruments.size)
+        run1.market.instruments.zip(run2.market.instruments).forEach { (i1, i2) ->
+            assertEquals("Symbol mismatch", i1.symbol, i2.symbol)
+            assertEquals("Price mismatch for ${i1.symbol}", i1.priceJpy, i2.priceJpy, 0.0)
+            assertEquals("Delisted mismatch for ${i1.symbol}", i1.isDelisted, i2.isDelisted)
+        }
+        assertNotNull("Player should keep purchased stock", run2.market.positionFor("bc_kuro"))
+        assertNotNull("Player should keep purchased crypto", run2.market.positionFor(cryptoId))
+    }
 }
+
