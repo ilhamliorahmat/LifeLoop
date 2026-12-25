@@ -59,8 +59,9 @@ fun TickerDetailDialog(
 
     var chartCandles by remember { mutableStateOf(false) }
     var actionTab by remember { mutableIntStateOf(0) } // 0=Buy, 1=Sell, 2=Order, 3=DCA
-    var buyAmountText by remember(instrument.id) { mutableStateOf("") }
-    var sellUnitsText by remember(instrument.id) { mutableStateOf("") }
+    val currentFeeRate = remember(life.market.advisor, activeKeepsakes) {
+        MarketEngine.commissionRate(life, activeKeepsakes)
+    }
     var orderType by remember { mutableStateOf(MarketOrderType.LIMIT_BUY) }
     var orderPriceText by remember(instrument.id) {
         mutableStateOf(String.format(Locale.US, "%.5f", livePriceLocal * 0.90))
@@ -273,80 +274,29 @@ fun TickerDetailDialog(
 
                     when (actionTab) {
                         0 -> {
-                            AutoSizeText(
-                                text = "Available: ${SimulationEngine.formatMoney(life.money, sym)} · Fee ${(MarketEngine.commissionRate(life, activeKeepsakes) * 1000).toInt() / 10.0}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            TradeStepperPanel(
+                                life = life,
+                                instrument = instrument,
+                                position = pos,
+                                isBuy = true,
+                                feeRate = currentFeeRate,
+                                onSubmitBuyCash = { cash -> onBuy(instrument.id, cash) },
+                                onSubmitSellUnits = {}
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                listOf(0.25 to "25%", 0.50 to "50%", 1.0 to "100%").forEach { (pct, lbl) ->
-                                    OutlinedButton(
-                                        onClick = {
-                                            val v = life.money * pct
-                                            buyAmountText = String.format(Locale.US, "%.5f", v).trimEnd('0').trimEnd('.')
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 4.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                    ) { Text(lbl) }
-                                }
-                            }
-                            OutlinedTextField(
-                                value = buyAmountText,
-                                onValueChange = { buyAmountText = MarketEngine.sanitizeDecimalInput(it, 5) },
-                                label = { Text("Cash to invest ($sym)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.fillMaxWidth().testTag("ticker_buy_input")
-                            )
-                            val parsedBuy = buyAmountText.toDoubleOrNull() ?: 0.0
-                            Button(
-                                onClick = {
-                                    onBuy(instrument.id, parsedBuy)
-                                    buyAmountText = ""
-                                },
-                                enabled = parsedBuy > 0.0 && life.money >= parsedBuy,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ticker_buy_submit")
-                            ) {
-                                Text("Buy ${instrument.symbol}")
-                            }
                         }
                         1 -> {
                             if (pos == null) {
                                 Text("You do not own ${instrument.symbol}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                    listOf(0.25 to "25%", 0.50 to "50%", 1.0 to "All").forEach { (pct, lbl) ->
-                                        OutlinedButton(
-                                            onClick = { sellUnitsText = String.format(Locale.US, "%.5f", pos.units * pct) },
-                                            contentPadding = PaddingValues(horizontal = 4.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                        ) { Text(lbl) }
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = sellUnitsText,
-                                    onValueChange = { sellUnitsText = MarketEngine.sanitizeDecimalInput(it, 5) },
-                                    label = { Text("Units to sell (max ${MarketEngine.formatUnits(pos.units)})") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    modifier = Modifier.fillMaxWidth().testTag("ticker_sell_input")
+                                TradeStepperPanel(
+                                    life = life,
+                                    instrument = instrument,
+                                    position = pos,
+                                    isBuy = false,
+                                    feeRate = currentFeeRate,
+                                    onSubmitBuyCash = {},
+                                    onSubmitSellUnits = { units -> onSell(instrument.id, units) }
                                 )
-                                val parsedSell = sellUnitsText.toDoubleOrNull() ?: 0.0
-                                Button(
-                                    onClick = {
-                                        onSell(instrument.id, parsedSell)
-                                        sellUnitsText = ""
-                                    },
-                                    enabled = parsedSell > 0.0,
-                                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonAlert),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ticker_sell_submit")
-                                ) {
-                                    Text("Sell ${instrument.symbol}")
-                                }
                             }
                         }
                         2 -> {

@@ -1440,6 +1440,45 @@ class LifeLoopEngineTest {
         assertEquals(".12345", MarketEngine.sanitizeDecimalInput(".1234567", 5))
         assertEquals("4500", MarketEngine.sanitizeDecimalInput("$4,500abc", 5))
     }
+
+    @Test
+    fun tradeStepperConversionAndCashStepsWork() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val jp = SimulationCatalog.countries.first { it.code == "JP" }
+        val id = SimulationCatalog.countries.first { it.code == "ID" }
+        val priceJpy = SimulationEngine.toJpy(10.0, us)
+        val feeRate = 0.0025
+
+        // Buy round-trip with fee deducted inside gross cash
+        val cash = 1_000.0
+        val maxU = MarketEngine.maxBuyUnits(cash, priceJpy, feeRate, us)
+        val backToCash = MarketEngine.cashForBuyUnits(maxU, priceJpy, feeRate, us)
+        assertEquals(cash, backToCash, 0.001)
+        assertEquals(maxU, MarketEngine.unitsForBuyCash(cash, priceJpy, feeRate, us), 1e-6)
+
+        // Sell round-trip
+        val grossSell = MarketEngine.sellGrossCashForUnits(12.5, priceJpy, us)
+        assertEquals(125.0, grossSell, 0.001)
+        assertEquals(12.5, MarketEngine.unitsForSellCash(grossSell, priceJpy, us), 1e-6)
+        assertEquals(125.0 * (1.0 - feeRate), MarketEngine.sellNetCashForUnits(12.5, priceJpy, feeRate, us), 0.001)
+
+        // Safe guards for zero/negative/non-finite/100% fee
+        assertEquals(0.0, MarketEngine.maxBuyUnits(-50.0, priceJpy, feeRate, us), 0.0)
+        assertEquals(0.0, MarketEngine.maxBuyUnits(Double.NaN, priceJpy, feeRate, us), 0.0)
+        assertEquals(0.0, MarketEngine.maxBuyUnits(100.0, 0.0, feeRate, us), 0.0)
+        assertEquals(0.0, MarketEngine.maxBuyUnits(100.0, priceJpy, 1.0, us), 0.0)
+        assertEquals(0.0, MarketEngine.unitsForSellCash(100.0, 0.0, us), 0.0)
+
+        // FX-scaled cash step labels across USD, JPY, and IDR
+        val usSteps = MarketEngine.cashStepsForCountry(us)
+        val jpSteps = MarketEngine.cashStepsForCountry(jp)
+        val idSteps = MarketEngine.cashStepsForCountry(id)
+        assertEquals(4, usSteps.size)
+        assertEquals("±100", usSteps.first().second)
+        assertTrue("JPY cash steps should scale up past USD", jpSteps.first().first > usSteps.first().first)
+        assertTrue("IDR cash steps should scale up past JPY", idSteps.first().first > jpSteps.first().first)
+    }
 }
+
 
 

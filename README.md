@@ -2,7 +2,7 @@
 
 Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
 
-**Current Version:** `0.2.0.2 (Beta)`
+**Current Version:** `0.2.0.3 (Beta)`
 
 ## Features
 
@@ -49,6 +49,7 @@ During active early development, builds use the **`0.1.x.x / 0.2.x.x (Beta)`** t
 
 ### Recent Milestones
 
+- **`0.2.0.3 (Beta)`:** Replaced plain Buy/Sell inputs inside `TickerDetailDialog` with a **tactile dual-mode `TradeStepperPanel`** (`Units` | `Cash` toggle with seamless value conversion, bordered `-` / editable 5-decimal center input / `+` stepper, `±1` / `±10` / `±100` / `±1000` / `MAX` unit steps, FX-scaled cash steps across all 8 countries, live max/estimate/fee readout via `AutoSizeText`, and full-width `BUY` / `SELL` button supporting both Light and Dark themes). Added pure fee-aware buy/sell conversion helpers in `MarketEngine` and unit tests.
 - **`0.2.0.2 (Beta)`:** Extended `SimulationEngine.formatMoney` with 10 short-word tiers above Trillion (`Quad`, `Quin`, `Sext`, `Sept`, `Oct`, `Non`, `Dec`, `Undec`, `Duodec`, `Tredec`, up to `10^42`) with rounding rollover, non-finite guards, and scientific notation fallback above `999.99Tredec`. Added reusable `AutoSizeText` across the HUD balance, Market, Portfolio, Ticker Detail, Assets, Occupation, and Stats/Legacy screens so large numbers shrink cleanly instead of truncating. Added 5-decimal trade precision (`formatTradeMoney` for prices/avg cost/orders/ledger under `1M`, `%.5f` `formatUnits`, `Locale.US` decimal formatting, and `sanitizeDecimalInput` guarding max 1 decimal point and 5 digits).
 - **`0.2.0.1 (Beta)`:** Switched market ticks to **BitLife-style deterministic seeding** `(lifeId, newAgeMonths, stepMonths)` with isolated insider-tip RNG and news-cap-safe signal generation so Time Machine rewinds replay exact market movements even after buying or selling. Added repo-root `README.md`, removed duplicated entries in `app/README.md`, updated the Assets tab description, and added a **How the Market Works** section.
 - **`0.2.0.0 (Beta)`:** Reworked the economy and trading system into a **BitLife + OpenLifeSim hybrid Trading Desk**: 38 live canonical-FX instruments across 6 classes (Blue-Chip Stocks, Penny Stocks, Funds/ETFs, Bonds, randomized Crypto, Commodities), macro regimes/rates/inflation, 36-tick Line & OHLC charts, Market/Limit/TP/SL/DCA orders, DRIP, FIFO short-term (`taxRate`) vs. long-term (`0.5x taxRate`) capital gains tax with annual tax-loss harvesting, municipal bond tax exemption, 3-tier Financial Advisors, dynamic news desk, NPC opinions, insider-trading Crime/Karma risk, legacy investment migration, and age 13 custodial investing (parental approval for safe classes; orphans unlock at age 18).

@@ -3,6 +3,7 @@ package com.example.domain.engine
 import com.example.domain.model.AdvisorStrategy
 import com.example.domain.model.AdvisorTier
 import com.example.domain.model.AssetCategory
+import com.example.domain.model.CountryProfile
 import com.example.domain.model.DecisionChoice
 import com.example.domain.model.EventCategory
 import com.example.domain.model.InsiderTipState
@@ -1311,5 +1312,58 @@ object MarketEngine {
             }
         }
         return sb.toString()
+    }
+
+    fun maxBuyUnits(cashLocal: Double, priceJpy: Double, feeRate: Double, country: CountryProfile): Double {
+        if (!cashLocal.isFinite() || !priceJpy.isFinite() || !feeRate.isFinite()) return 0.0
+        if (cashLocal <= 0.0 || priceJpy <= 0.0 || feeRate >= 1.0) return 0.0
+        val grossJpy = SimulationEngine.toJpy(cashLocal, country)
+        return ((grossJpy * (1.0 - feeRate)).coerceAtLeast(0.0)) / priceJpy
+    }
+
+    fun cashForBuyUnits(units: Double, priceJpy: Double, feeRate: Double, country: CountryProfile): Double {
+        if (!units.isFinite() || !priceJpy.isFinite() || !feeRate.isFinite()) return 0.0
+        if (units <= 0.0 || priceJpy <= 0.0 || feeRate >= 1.0) return 0.0
+        val denom = (1.0 - feeRate).coerceAtLeast(1e-6)
+        return SimulationEngine.fromJpy((units * priceJpy) / denom, country)
+    }
+
+    fun unitsForBuyCash(cashLocal: Double, priceJpy: Double, feeRate: Double, country: CountryProfile): Double =
+        maxBuyUnits(cashLocal, priceJpy, feeRate, country)
+
+    fun sellGrossCashForUnits(units: Double, priceJpy: Double, country: CountryProfile): Double {
+        if (!units.isFinite() || !priceJpy.isFinite() || units <= 0.0 || priceJpy <= 0.0) return 0.0
+        return SimulationEngine.fromJpy(units * priceJpy, country)
+    }
+
+    fun sellNetCashForUnits(units: Double, priceJpy: Double, feeRate: Double, country: CountryProfile): Double {
+        if (!units.isFinite() || !priceJpy.isFinite() || !feeRate.isFinite()) return 0.0
+        if (units <= 0.0 || priceJpy <= 0.0 || feeRate >= 1.0) return 0.0
+        return SimulationEngine.fromJpy(units * priceJpy * (1.0 - feeRate), country)
+    }
+
+    fun unitsForSellCash(targetGrossLocal: Double, priceJpy: Double, country: CountryProfile): Double {
+        if (!targetGrossLocal.isFinite() || !priceJpy.isFinite() || targetGrossLocal <= 0.0 || priceJpy <= 0.0) return 0.0
+        return SimulationEngine.toJpy(targetGrossLocal, country) / priceJpy
+    }
+
+    fun cashStepsForCountry(country: CountryProfile): List<Pair<Double, String>> {
+        val usd100Local = SimulationEngine.localFxFromUsd(100.0, country).coerceAtLeast(1.0)
+        val exp = kotlin.math.round(kotlin.math.log10(usd100Local)).toInt().coerceIn(0, 12)
+        val base = Math.pow(10.0, exp.toDouble())
+        return listOf(base, base * 10.0, base * 100.0, base * 1000.0).map { v ->
+            v to "±${formatCompactStep(v)}"
+        }
+    }
+
+    private fun formatCompactStep(value: Double): String {
+        val absVal = kotlin.math.abs(value)
+        return when {
+            absVal >= 1e12 -> "${(absVal / 1e12).toLong()}T"
+            absVal >= 1e9 -> "${(absVal / 1e9).toLong()}B"
+            absVal >= 1e6 -> "${(absVal / 1e6).toLong()}M"
+            absVal >= 1e3 -> "${(absVal / 1e3).toLong()}K"
+            else -> absVal.toLong().toString()
+        }
     }
 }
