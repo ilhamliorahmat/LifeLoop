@@ -190,10 +190,21 @@ fun HigherEdCampusDialog(
         life.rejectedCollegeCampusIds.contains(selectedCampus.id)
     val approval = EducationSystem.computeApprovalBreakdown(life, selectedCampus, parentsPick, hasScholarship)
 
+    val isSecondBachelors = !isGrad && life.education.rank >= com.example.domain.model.EducationLevel.UNIVERSITY.rank
+    val displayYears = if (isSecondBachelors) 2 else (selectedCampus.durationMonths / 12)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Filled.School, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-        title = { Text(if (isGrad) "Apply to Graduate School" else "Apply to University") },
+        title = {
+            Text(
+                when {
+                    isGrad -> "Apply to Graduate School"
+                    isSecondBachelors -> "Apply for 2nd Bachelor's"
+                    else -> "Apply to University"
+                }
+            )
+        },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -202,7 +213,10 @@ fun HigherEdCampusDialog(
                     .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Text("1. Choose Campus (${selectedCampus.durationMonths / 12} yr)", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    if (isSecondBachelors) "1. Choose Campus (2 yr Transfer)" else "1. Choose Campus ($displayYears yr)",
+                    style = MaterialTheme.typography.labelLarge
+                )
                 campuses.forEach { campus ->
                     val (cTuition, cSchol) = SimulationEngine.campusNetTuitionLocal(campus, life.country, life.stats.smarts, activeKeepsakes)
                     val isPick = hasLivingParents && campus.id == parentsPick.id

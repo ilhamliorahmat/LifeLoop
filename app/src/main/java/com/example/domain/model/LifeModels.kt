@@ -149,7 +149,16 @@ data class CareerInfo(
     val monthsInRole: Int = 0,
     val minEducation: EducationLevel = EducationLevel.HIGH_SCHOOL,
     val minSmarts: Int = 40,
-    val minCharisma: Int = 30
+    val minCharisma: Int = 30,
+    val requiredMajor: String? = null,
+    val employerName: String = "",
+    val workArrangement: WorkArrangement = WorkArrangement.ONSITE,
+    val workload: WorkLoad = WorkLoad.BALANCED,
+    val requiresCleanRecord: Boolean = false,
+    val minYearsExp: Int = 0,
+    val startedAgeMonths: Int = 0,
+    val monthsSinceRaise: Int = 0,
+    val warningActive: Boolean = false
 )
 
 @JsonClass(generateAdapter = true)
@@ -278,7 +287,18 @@ data class LifeState(
     val pendingDecisionQueue: List<PendingDecision> = emptyList(),
     val generalDecisionMonthsLog: List<Int> = emptyList(),
     val recentDecisionIds: List<String> = emptyList(),
-    val market: MarketState = MarketState()
+    val market: MarketState = MarketState(),
+    val partTimeJob: PartTimeJob? = null,
+    val workStress: Int = 0,
+    val coworkers: List<CoworkerInfo> = emptyList(),
+    val careerHistory: List<CareerHistoryEntry> = emptyList(),
+    val retiredPensionAnnual: Double = 0.0,
+    val isRetired: Boolean = false,
+    val freelanceUsedThisYearAge: Int = -1,
+    val freelanceCountThisYear: Int = 0,
+    val highestCareerTier: Int = 0,
+    val highestCareerSalary: Double = 0.0,
+    val pendingJobOffer: PendingJobOffer? = null
 ) {
     val fullName: String get() = "$firstName $lastName"
     val ageYears: Int get() = ageMonths / 12

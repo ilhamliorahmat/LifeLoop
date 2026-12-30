@@ -239,6 +239,163 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun startJobApplication(posting: JobPosting) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.startApplication(current, posting, uiState.value.wallet.allCareersUnlocked)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            if (result.state.pendingJobOffer == null) {
+                result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+            }
+        }
+    }
+
+    fun answerInterview(choiceIndex: Int) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.answerInterview(current, choiceIndex, uiState.value.wallet.activeKeepsakes.toSet())
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            if (result.state.pendingJobOffer == null) {
+                result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+            }
+        }
+    }
+
+    fun negotiateJobOffer() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.negotiateOffer(current)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            if (result.state.pendingJobOffer == null || result.soundCue == SoundCue.TAP) {
+                result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+            } else {
+                _toastMessage.value = "Salary bumped +10%!"
+            }
+        }
+    }
+
+    fun acceptJobOffer() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.acceptOffer(current)
+            repo.saveLifeState(result.state, recordSnapshot = true)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
+    fun declineJobOffer() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.declineOffer(current)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+        }
+    }
+
+    fun setWorkload(workload: WorkLoad) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.setWorkload(current, workload)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+        }
+    }
+
+    fun workHarder() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.workHarder(current, uiState.value.wallet.activeKeepsakes.toSet())
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun askForRaise() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.askForRaise(current, uiState.value.wallet.activeKeepsakes.toSet())
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
+    fun askForPromotion() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.askForPromotion(current, uiState.value.wallet.activeKeepsakes.toSet())
+            repo.saveLifeState(result.state, recordSnapshot = true)
+            if (result.tokensEarned > 0) repo.addTokens(result.tokensEarned)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
+    fun networkCoworkers() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.networkWithCoworkers(current)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun takePto() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.takePto(current)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun takePartTimeJob(job: PartTimeJob) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.takePartTimeJob(current, job)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
+    fun quitPartTimeJob() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.quitPartTimeJob(current)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
+        }
+    }
+
+    fun doFreelanceGig(gig: FreelanceGig) {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.doFreelanceGig(current, gig)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
+    fun retireFromCareer() {
+        val current = uiState.value.life ?: return
+        viewModelScope.launch {
+            val result = CareerEngine.retire(current)
+            repo.saveLifeState(result.state, recordSnapshot = true)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = "${it.title}: ${it.description}" }
+        }
+    }
+
     fun selectPreCollegeSchool(schoolId: String) {
         val current = uiState.value.life ?: return
         viewModelScope.launch {
@@ -337,22 +494,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val current = uiState.value.life ?: return
         if (current.currentCareer == null) return
         viewModelScope.launch {
-            val entry = LifeEventEntry(
-                id = java.util.UUID.randomUUID().toString(),
-                ageMonths = current.ageMonths,
-                ageLabel = current.formattedAge(),
-                category = EventCategory.CAREER,
-                title = "Resigned",
-                description = "Left position as ${current.currentCareer.title}."
-            )
-            repo.saveLifeState(
-                current.copy(
-                    currentCareer = null,
-                    timeline = (listOf(entry) + current.timeline).take(150)
-                ),
-                recordSnapshot = false
-            )
-            emitCue(SoundCue.TAP)
+            val result = CareerEngine.resignFullTime(current)
+            repo.saveLifeState(result.state, recordSnapshot = false)
+            emitCue(result.soundCue)
+            result.state.timeline.firstOrNull()?.let { _toastMessage.value = it.description }
         }
     }
 

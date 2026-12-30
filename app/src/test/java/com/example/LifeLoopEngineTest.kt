@@ -1478,7 +1478,196 @@ class LifeLoopEngineTest {
         assertTrue("JPY cash steps should scale up past USD", jpSteps.first().first > usSteps.first().first)
         assertTrue("IDR cash steps should scale up past JPY", idSteps.first().first > jpSteps.first().first)
     }
+
+    @Test
+    fun careerCatalogHas12TracksStrictMajorGatingAndMultiDegreeSupport() {
+        assertEquals(11, CareerCatalog.majors.size)
+        assertEquals(12, CareerCatalog.allFields.size)
+        assertEquals(48, CareerCatalog.fullTimeRoles.size)
+        assertEquals(8, CareerCatalog.partTimeTemplates.size)
+        assertEquals(6, CareerCatalog.freelanceGigs.size)
+        CareerCatalog.allFields.forEach { field ->
+            assertEquals("Field $field must have 4 tiers", 4, CareerCatalog.ladderForField(field).size)
+        }
+
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        var life = SimulationEngine.createNewLife(
+            firstName = "Nadia",
+            lastName = "Chen",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.AFFLUENT,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.PRODIGY),
+            seed = 910
+        ).copy(
+            ageMonths = 22 * 12,
+            money = 500_000.0,
+            education = EducationLevel.GRAD_SCHOOL,
+            universityMajor = "Computer Science",
+            completedDegrees = listOf("Computer Science (National University)"),
+            stats = RpgStats(90, 90, 90, 90, 80, 80, 60, 80)
+        )
+
+        val techEntry = CareerCatalog.fullTimeRoles.first { it.id == "tech_1" }
+        val finEntry = CareerCatalog.fullTimeRoles.first { it.id == "fin_1" }
+        assertTrue(CareerEngine.checkEligibility(life, techEntry, unlockAll = false).isEligible)
+        assertFalse(CareerEngine.checkEligibility(life, finEntry, unlockAll = false).isEligible)
+
+        // Return for a 2nd Bachelor's in Finance & Economics -> 24 mo transfer credits & no downgrade from GRAD_SCHOOL
+        val enrolled = SimulationEngine.enrollHigherEducation(
+            state = life,
+            campusId = "uni_national",
+            major = "Finance & Economics",
+            gradSchool = false,
+            funding = EnrollmentFunding.SELF_PAY
+        ).state
+        assertEquals(24, enrolled.enrolledMonthsRemaining)
+
+        life = enrolled
+        repeat(2) {
+            life = SimulationEngine.advanceStep(life, godMode = true, seed = 920 + it, bypassEvents = true).state
+        }
+        assertEquals(EducationLevel.GRAD_SCHOOL, life.education)
+        assertTrue(CareerEngine.earnedMajors(life).contains("Computer Science"))
+        assertTrue(CareerEngine.earnedMajors(life).contains("Finance & Economics"))
+        assertTrue(CareerEngine.checkEligibility(life, techEntry, unlockAll = false).isEligible)
+        assertTrue(CareerEngine.checkEligibility(life, finEntry, unlockAll = false).isEligible)
+    }
+
+    @Test
+    fun rotatingJobMarketIsDeterministicAndInterviewOfferLoopWorks() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        val base = SimulationEngine.createNewLife(
+            firstName = "Omar",
+            lastName = "Reyes",
+            gender = Gender.MALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.LUCKY),
+            seed = 930
+        ).copy(
+            ageMonths = 24 * 12,
+            money = 50_000.0,
+            education = EducationLevel.UNIVERSITY,
+            universityMajor = "Computer Science",
+            completedDegrees = listOf("Computer Science (National University)"),
+            stats = RpgStats(85, 85, 85, 80, 75, 75, 60, 75)
+        )
+
+        val ftA = CareerEngine.rotatingFullTimeListings(base)
+        val ftB = CareerEngine.rotatingFullTimeListings(base)
+        val ptA = CareerEngine.rotatingPartTimeListings(base)
+        val ptB = CareerEngine.rotatingPartTimeListings(base)
+        assertEquals(ftA.map { it.id to it.employerName }, ftB.map { it.id to it.employerName })
+        assertEquals(ptA.map { it.id }, ptB.map { it.id })
+        assertEquals(6, ptA.size)
+
+        val posting = ftA.first { it.isEligible && it.role.field == "Technology" }
+        val interviewed = CareerEngine.startApplication(base, posting, unlockAll = false, seed = 11).state
+        assertEquals("INTERVIEW", interviewed.pendingJobOffer?.stage)
+
+        val bestIdx = interviewed.pendingJobOffer!!.choices.indices.maxBy { interviewed.pendingJobOffer!!.choices[it].scoreDelta }
+        val offered = CareerEngine.answerInterview(interviewed, bestIdx, seed = 12).state
+        assertEquals("OFFER", offered.pendingJobOffer?.stage)
+
+        val negotiated = (0..40).map { s -> CareerEngine.negotiateOffer(offered, seed = s).state }
+            .firstOrNull { (it.pendingJobOffer?.offeredSalaryLocal ?: 0.0) > offered.pendingJobOffer!!.offeredSalaryLocal }
+        assertNotNull("Expected successful +10% negotiation on at least one seed", negotiated)
+
+        val hired = CareerEngine.acceptOffer(negotiated!!, seed = 15).state
+        assertNull(hired.pendingJobOffer)
+        assertNotNull(hired.currentCareer)
+        assertEquals(3, hired.coworkers.size)
+        assertEquals(posting.role.title, hired.highestCareerTitle)
+        assertEquals(posting.role.tier, hired.highestCareerTier)
+
+        // Switching to a lower role via legacy applyForCareer must NOT overwrite highestCareerTitle
+        val barista = CareerCatalog.fullTimeRoles.first { it.id == "barista" }
+        val downgraded = SimulationEngine.applyForCareer(hired, barista, unlockAll = false).state
+        assertEquals("barista", downgraded.currentCareer?.id)
+        assertEquals(posting.role.title, downgraded.highestCareerTitle)
+    }
+
+    @Test
+    fun activeCareerActionsPartTimeFreelanceCapBurnoutAndRetirementWork() {
+        val us = SimulationCatalog.countries.first { it.code == "US" }
+        var life = SimulationEngine.createNewLife(
+            firstName = "Tara",
+            lastName = "Kim",
+            gender = Gender.FEMALE,
+            country = us,
+            background = BackgroundTier.MIDDLE_CLASS,
+            timeStepMode = TimeStepMode.ANNUM,
+            avatar = AvatarConfig(),
+            traits = listOf(LifeTrait.WORKAHOLIC),
+            seed = 940
+        ).copy(
+            ageMonths = 60 * 12,
+            money = 100_000.0,
+            education = EducationLevel.UNIVERSITY,
+            universityMajor = "Computer Science",
+            completedDegrees = listOf("Computer Science (National University)"),
+            stats = RpgStats(85, 85, 85, 80, 75, 75, 60, 75)
+        )
+
+        val tech1 = CareerCatalog.fullTimeRoles.first { it.id == "tech_1" }
+        life = SimulationEngine.applyForCareer(life, tech1, unlockAll = false).state
+        val beforePerf = life.currentCareer!!.performance
+        life = CareerEngine.workHarder(life).state
+        assertTrue(life.currentCareer!!.performance > beforePerf)
+        assertTrue(life.workStress > 0)
+
+        val stressed = life.workStress
+        life = CareerEngine.takePto(life).state
+        assertTrue(life.workStress < stressed)
+
+        life = CareerEngine.networkWithCoworkers(life, seed = 21).state
+        assertEquals(3, life.coworkers.size)
+
+        // Stackable part-time job
+        val pt = CareerEngine.rotatingPartTimeListings(life).first()
+        life = CareerEngine.takePartTimeJob(life, pt).state
+        assertEquals(pt.id, life.partTimeJob?.id)
+        life = CareerEngine.quitPartTimeJob(life).state
+        assertNull(life.partTimeJob)
+
+        // Freelance 3/year cap
+        val freeGig = CareerCatalog.freelanceGigs.first { it.requiredMajor == null }
+        repeat(3) {
+            life = CareerEngine.doFreelanceGig(life, freeGig).state
+        }
+        val moneyAfter3 = life.money
+        life = CareerEngine.doFreelanceGig(life, freeGig).state
+        assertEquals(moneyAfter3, life.money, 0.001)
+
+        // PIP warning and firing on birthday tick
+        val warnedState = life.copy(
+            currentCareer = life.currentCareer!!.copy(performance = 20, warningActive = false),
+            workStress = 90
+        )
+        val afterWarning = CareerEngine.tick(
+            state = warnedState,
+            newAgeMonths = warnedState.ageMonths + 12,
+            stepMonths = 12,
+            fractionOfYear = 1.0,
+            crossedBirthday = true,
+            ageLabel = "Year 61",
+            bypassEvents = false,
+            hasTimecard = false,
+            r = kotlin.random.Random(1)
+        )
+        assertTrue("Expected PIP warning on low performance", afterWarning.career?.warningActive == true)
+        assertTrue("Expected burnout health drop", afterWarning.stats.health < warnedState.stats.health)
+
+        // Retirement pension at age 60+
+        val retired = CareerEngine.retire(life).state
+        assertTrue(retired.isRetired)
+        assertNull(retired.currentCareer)
+        assertTrue(retired.retiredPensionAnnual > 0.0)
+        assertTrue(retired.careerHistory.isNotEmpty())
+    }
 }
-
-
-

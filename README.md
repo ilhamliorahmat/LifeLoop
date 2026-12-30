@@ -2,14 +2,14 @@
 
 Offline-first Android life simulation RPG built with Kotlin, Jetpack Compose, and Material 3.
 
-**Current Version:** `0.2.0.3 (Beta)`
+**Current Version:** `0.2.0.4 (Beta)`
 
 ## Features
 
 - **Localized Multi-Country Economy:** Play across 8 countries (Japan, United States, United Kingdom, Germany, France, Singapore, Brazil, Indonesia) using canonical FX, tax, healthcare, salary, and cost-of-living profiles.
 - **Emigration / Relocation:** Move abroad from age 18 when not in prison. Requires net worth of at least **3x destination annual COL**, charges a relocation fee (`0.5x destination annual COL` converted to your current currency), converts liquid cash and owned assets into the new currency, and requires resigning your current job.
 - **Monolithic Chronological Life Feed:** Compact oldest-to-newest event log grouped under a single header per age/step (`January` through `December` in Monthly mode), with automatic scroll to the latest update.
-- **Separate Occupation & Assets Sections:** Dedicated top-level **Occupation** (education, job, job market) and **Assets** (**Market**, **Portfolio**, **Property**, and **Memories** sub-tabs) screens. Duplicate owned properties roll up into sub-groups showing total count and value, with a detail dialog to inspect and sell individual units.
+- **Separate Occupation & Assets Sections:** Dedicated top-level **Occupation** (**Education**, **Career**, and **Job Market** tabs with 12 career tracks, 11 majors, strict major gating with unlimited multi-degree support, deterministic rotating postings, interviews & salary negotiation, part-time jobs, freelance gigs, stress/burnout, coworkers, career history, and retirement pension) and **Assets** (**Market**, **Portfolio**, **Property**, and **Memories** sub-tabs) screens. Duplicate owned properties roll up into sub-groups showing total count and value, with a detail dialog to inspect and sell individual units.
 - **Relationships & Generations:** Family, friends, partners, spouses, children, pets, and multi-generation inheritance with cross-currency normalization.
 - **Mini-Games & Time Machine:** Beach Treasure Dig, Gym Workout rep-timing game, and 5-year snapshot rewind.
 - **Childhood & Teenage Memory Stories (Ages 0 to 17):** 14 distinct 3-chapter stories (7 Childhood at Ages 0 to 12, 7 Teenage at Ages 13 to 17 before college). One story per phase is picked purely at random; finishing Chapter 3 always awards its unsellable Keepsake (0% inheritance tax, unaffected by emigration FX/fees). All 14 keepsakes share **Assets > Memories** with a single shared limit of 3 active slots, auto-activation when slots are free, and a manual swap picker when full.
@@ -49,6 +49,7 @@ During active early development, builds use the **`0.1.x.x / 0.2.x.x (Beta)`** t
 
 ### Recent Milestones
 
+- **`0.2.0.4 (Beta)`:** Reworked **Occupation & Rotating Job Market** into a 3-tab screen (**Education**, **Career**, **Job Market**) powered by `CareerCatalog` and `CareerEngine`: 12 full-time career tracks (48 roles, 4 tiers each), 11 university majors with **strict major gating** across all degree-requiring tracks, **unlimited multi-degree support** (2nd+ Bachelor's takes 24 mo transfer credits and never downgrades `GRAD_SCHOOL`), 8 stackable part-time jobs (age 14+), 6 freelance side gigs (age 18+, max 3/yr), deterministic rotating job postings seeded from `(lifeId, ageMonths)` synced to market regime hiring heat (`Hot` / `Normal` / `Tight`), 1-question interviews with salary negotiation (`Accept` / `+10%` / `Decline`), workload pace (`Slack` / `Balanced` / `Grind`), stress/burnout, PIP warnings, layoffs, `Work Harder`, `Ask Raise`, `Promote`, `Network`, `Take PTO`, boss & coworkers, career history log, retirement pension (age 60+), and fixed `highestCareerTitle` tracking.
 - **`0.2.0.3 (Beta)`:** Replaced plain Buy/Sell inputs inside `TickerDetailDialog` with a **tactile dual-mode `TradeStepperPanel`** (`Units` | `Cash` toggle with seamless value conversion, bordered `-` / editable 5-decimal center input / `+` stepper, `±1` / `±10` / `±100` / `±1000` / `MAX` unit steps, FX-scaled cash steps across all 8 countries, live max/estimate/fee readout via `AutoSizeText`, and full-width `BUY` / `SELL` button supporting both Light and Dark themes). Added pure fee-aware buy/sell conversion helpers in `MarketEngine` and unit tests.
 - **`0.2.0.2 (Beta)`:** Extended `SimulationEngine.formatMoney` with 10 short-word tiers above Trillion (`Quad`, `Quin`, `Sext`, `Sept`, `Oct`, `Non`, `Dec`, `Undec`, `Duodec`, `Tredec`, up to `10^42`) with rounding rollover, non-finite guards, and scientific notation fallback above `999.99Tredec`. Added reusable `AutoSizeText` across the HUD balance, Market, Portfolio, Ticker Detail, Assets, Occupation, and Stats/Legacy screens so large numbers shrink cleanly instead of truncating. Added 5-decimal trade precision (`formatTradeMoney` for prices/avg cost/orders/ledger under `1M`, `%.5f` `formatUnits`, `Locale.US` decimal formatting, and `sanitizeDecimalInput` guarding max 1 decimal point and 5 digits).
 - **`0.2.0.1 (Beta)`:** Switched market ticks to **BitLife-style deterministic seeding** `(lifeId, newAgeMonths, stepMonths)` with isolated insider-tip RNG and news-cap-safe signal generation so Time Machine rewinds replay exact market movements even after buying or selling. Added repo-root `README.md`, removed duplicated entries in `app/README.md`, updated the Assets tab description, and added a **How the Market Works** section.
@@ -65,7 +66,7 @@ During active early development, builds use the **`0.1.x.x / 0.2.x.x (Beta)`** t
 ## Architecture
 
 - **UI:** Jetpack Compose, Material 3, Navigation Compose, `StateFlow` / `collectAsStateWithLifecycle`
-- **State & Logic:** MVVM (`GameViewModel`), pure Kotlin simulation engine (`SimulationEngine`, `MarketEngine`, `MarketCatalog`, `MarketNews`, `MarketAdvisor`, `GeneralEvents`, `EarlyGeneralEvents`, `AdultGeneralEvents`, `EducationSystem`, `SimulationCatalog`, `MiniGameEngine`)
+- **State & Logic:** MVVM (`GameViewModel`), pure Kotlin simulation engine (`SimulationEngine`, `CareerEngine`, `CareerCatalog`, `MarketEngine`, `MarketCatalog`, `MarketNews`, `MarketAdvisor`, `GeneralEvents`, `EarlyGeneralEvents`, `AdultGeneralEvents`, `EducationSystem`, `SimulationCatalog`, `MiniGameEngine`)
 - **Persistence:** Room + Moshi JSON serialization (`LifeJsonCodec`) and Preferences DataStore (`SettingsDataStore`)
 
 ## Build & Test

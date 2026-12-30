@@ -382,7 +382,13 @@ object SimulationEngine {
         var droppedOutFromStage = state.droppedOutFromStage
         var lastNetSalary = 0.0
         var career = state.currentCareer
+        var partTimeJob = state.partTimeJob
+        var workStress = state.workStress
+        var coworkers = state.coworkers
+        var careerHistory = state.careerHistory
         var highestCareer = state.highestCareerTitle
+        var highestCareerTier = state.highestCareerTier
+        var highestCareerSalary = state.highestCareerSalary
         var prisonMonths = max(0, state.prisonMonthsRemaining - stepMonths)
         var fame = state.fame
         var followers = state.followers
@@ -444,7 +450,7 @@ object SimulationEngine {
                     val gradStage = enrolledProgramLevel!!
                     val gradCampus = EducationSystem.allSchools.firstOrNull { it.name == currentSchoolName }
                     val degreeLabel = "${enrolledMajor ?: "General"} (${currentSchoolName ?: gradStage.label})"
-                    education = gradStage
+                    if (gradStage.rank > education.rank) education = gradStage
                     major = enrolledMajor
                     completedDegrees = (completedDegrees + degreeLabel).distinct()
                     stats = stats.copy(
@@ -553,55 +559,46 @@ object SimulationEngine {
         }
 
         // 3. Salary, Taxes, Living Cost & Career Progression
-        if (career != null && prisonMonths == 0) {
-            val netSalary = career.salaryAnnual * (1.0 - state.country.taxRate) * fractionOfYear
-            lastNetSalary = netSalary
-            money += netSalary
-            val monthsNow = career.monthsInRole + stepMonths
-            val timecardPerfBonus = if (hasTimecard && crossedBirthday) 2 else 0
-            val perfDelta = (if (state.traits.contains(LifeTrait.WORKAHOLIC)) 4 else 1) + timecardPerfBonus + r.nextInt(-3, 5)
-            val updatedPerf = (career.performance + perfDelta).coerceIn(10, 100)
-            career = career.copy(monthsInRole = monthsNow, performance = updatedPerf)
-
-            // Promotion check on anniversary
-            val minPromoMonths = if (hasTimecard) 21 else 24
-            if (crossedBirthday && updatedPerf >= 80 && monthsNow >= minPromoMonths) {
-                val promo = SimulationCatalog.nextPromotion(career)
-                if (promo != null && stats.smarts >= promo.minSmarts - 10) {
-                    val localizedPromoSalary = localSalaryFromUsd(promo.salaryAnnual, state.country)
-                    career = promo.copy(salaryAnnual = localizedPromoSalary, performance = 72, monthsInRole = 0)
-                    highestCareer = promo.title
-                    tokensEarned += 1
-                    cue = SoundCue.MILESTONE
-                    newEntries.add(
-                        LifeEventEntry(
-                            id = UUID.randomUUID().toString(),
-                            ageMonths = newAgeMonths,
-                            ageLabel = ageLabel,
-                            category = EventCategory.CAREER,
-                            title = "Promoted to ${promo.title}!",
-                            description = "Your performance earned a major step up in ${promo.field}.",
-                            deltaSummary = "+${formatMoney(localizedPromoSalary, state.country.currencySymbol)}/yr, +1 Token"
-                        )
-                    )
-                } else {
-                    val raiseRate = if (hasTimecard) 0.07 else 0.05
-                    val raise = (career.salaryAnnual * raiseRate).roundToInt().toDouble()
-                    career = career.copy(salaryAnnual = career.salaryAnnual + raise)
-                    newEntries.add(
-                        LifeEventEntry(
-                            id = UUID.randomUUID().toString(),
-                            ageMonths = newAgeMonths,
-                            ageLabel = ageLabel,
-                            category = EventCategory.CAREER,
-                            title = "Annual Merit Raise",
-                            description = "Strong reviews boosted your salary as ${career.title}.",
-                            deltaSummary = "+${formatMoney(raise, state.country.currencySymbol)}/yr"
-                        )
-                    )
-                }
-            }
-        }
+        val careerTick = CareerEngine.tick(
+            state = state.copy(
+                money = money,
+                stats = stats,
+                education = education,
+                universityMajor = major,
+                completedDegrees = completedDegrees,
+                currentCareer = career,
+                partTimeJob = partTimeJob,
+                workStress = workStress,
+                highestCareerTitle = highestCareer,
+                highestCareerTier = highestCareerTier,
+                highestCareerSalary = highestCareerSalary,
+                careerHistory = careerHistory,
+                coworkers = coworkers,
+                prisonMonthsRemaining = prisonMonths
+            ),
+            newAgeMonths = newAgeMonths,
+            stepMonths = stepMonths,
+            fractionOfYear = fractionOfYear,
+            crossedBirthday = crossedBirthday,
+            ageLabel = ageLabel,
+            bypassEvents = bypassEvents,
+            hasTimecard = hasTimecard,
+            r = r
+        )
+        money = careerTick.moneyLocal
+        lastNetSalary = careerTick.netSalaryEarned
+        stats = careerTick.stats
+        career = careerTick.career
+        partTimeJob = careerTick.partTimeJob
+        workStress = careerTick.workStress
+        highestCareer = careerTick.highestCareerTitle
+        highestCareerTier = careerTick.highestCareerTier
+        highestCareerSalary = careerTick.highestCareerSalary
+        careerHistory = careerTick.careerHistory
+        coworkers = careerTick.coworkers
+        tokensEarned += careerTick.tokensEarned
+        newEntries.addAll(careerTick.events)
+        if (careerTick.cue != null) cue = careerTick.cue
 
         // Living expenses once adult (18+) and not in prison
         if (newYears >= 18 && prisonMonths == 0) {
@@ -973,7 +970,13 @@ object SimulationEngine {
             education = education,
             universityMajor = major,
             currentCareer = career,
+            partTimeJob = partTimeJob,
+            workStress = workStress,
+            coworkers = coworkers,
+            careerHistory = careerHistory,
             highestCareerTitle = highestCareer,
+            highestCareerTier = highestCareerTier,
+            highestCareerSalary = highestCareerSalary,
             assets = updatedAssets,
             relationships = updatedRelationships,
             achievementsUnlocked = achievements,
@@ -1619,17 +1622,24 @@ object SimulationEngine {
 
     fun applyForCareer(state: LifeState, template: CareerInfo, unlockAll: Boolean): SimulationResult {
         if (!state.isAlive || state.prisonMonthsRemaining > 0) return SimulationResult(state, 0, SoundCue.WARNING)
-        val meetsEdu = unlockAll || state.education.rank >= template.minEducation.rank
-        val meetsStats = unlockAll || (state.stats.smarts >= template.minSmarts && state.stats.charisma >= template.minCharisma)
+        val eligibility = CareerEngine.checkEligibility(state, template, unlockAll)
 
-        return if (meetsEdu && meetsStats) {
+        return if (eligibility.isEligible) {
             val outfit = when (template.field) {
                 "Medicine" -> OutfitStyle.SCRUBS
-                "Finance", "Law", "Corporate" -> OutfitStyle.BLAZER
-                "Arts & Media" -> OutfitStyle.HOODIE
+                "Finance", "Law", "Corporate", "Aviation" -> OutfitStyle.BLAZER
+                "Arts & Media", "Architecture" -> OutfitStyle.HOODIE
                 else -> OutfitStyle.CASUAL_TEE
             }
             val localizedSalary = localSalaryFromUsd(template.salaryAnnual, state.country)
+            val newCareer = template.copy(
+                salaryAnnual = localizedSalary,
+                performance = 70,
+                monthsInRole = 0,
+                employerName = template.employerName.ifBlank { CareerCatalog.employersByField[template.field]?.firstOrNull() ?: "Civic Group" },
+                startedAgeMonths = state.ageMonths
+            )
+            val (hTitle, hTier, hSal) = CareerEngine.computeHighestCareer(state, newCareer)
             val entry = milestone(
                 state.ageMonths,
                 state.formattedAge(),
@@ -1638,15 +1648,17 @@ object SimulationEngine {
             )
             SimulationResult(
                 state = state.copy(
-                    currentCareer = template.copy(salaryAnnual = localizedSalary, performance = 70, monthsInRole = 0),
-                    highestCareerTitle = if (state.highestCareerTitle == "Unemployed") template.title else state.highestCareerTitle,
+                    currentCareer = newCareer,
+                    highestCareerTitle = hTitle,
+                    highestCareerTier = hTier,
+                    highestCareerSalary = hSal,
                     avatar = state.avatar.copy(outfit = outfit),
                     timeline = (listOf(entry) + state.timeline).take(150)
                 ),
                 soundCue = SoundCue.MILESTONE
             )
         } else {
-            val reason = if (!meetsEdu) "Requires ${template.minEducation.label}." else "Needs Smarts ${template.minSmarts}+ & Charisma ${template.minCharisma}+."
+            val reason = eligibility.blockReason ?: "Not eligible."
             val entry = milestone(state.ageMonths, state.formattedAge(), "Application Rejected", "${template.title}: $reason")
             SimulationResult(
                 state = state.copy(timeline = (listOf(entry) + state.timeline).take(150)),
@@ -1865,6 +1877,7 @@ object SimulationEngine {
             }
         }
 
+        val durationMonths = if (!gradSchool && state.education.rank >= EducationLevel.UNIVERSITY.rank) 24 else campus.durationMonths
         val entry = milestone(state.ageMonths, state.formattedAge(), "${stage.label} Enrolled", fundingNote)
         return SimulationResult(
             state = state.copy(
@@ -1872,7 +1885,7 @@ object SimulationEngine {
                 studentLoanBalance = loanAfter,
                 enrolledProgramLevel = stage,
                 enrolledMajor = major,
-                enrolledMonthsRemaining = campus.durationMonths,
+                enrolledMonthsRemaining = durationMonths,
                 currentSchoolName = campus.name,
                 currentCampusTier = campus.tier.name,
                 droppedOutFromStage = null,
